@@ -1,0 +1,5 @@
+{
+  "error": "NOT_GENERATED",
+  "reason": "无法执行 node scripts/count-asserts.mjs：脚本不存在且 shell 被 --deny-exec 禁用",
+  "items": []
+}

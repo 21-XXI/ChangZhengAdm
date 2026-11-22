@@ -1,0 +1,101 @@
+# mini-harness（ChangZheng ADM）
+
+一个本地编码 agent harness：**事件日志内核 + 可启停插件 + 任务图编排 + 可执行验收 + 账本**，带一个 DSH 风格的 Web UI / Windows 桌面壳。
+
+## 当前状态
+
+- **223 个测试全绿**
+- 源码约 **16,670 行**（TS 11,918 + 前端 4,752）
+- 测试约 **6,678 行**
+- Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
+
+## 跑起来
+
+```powershell
+$node = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
+$env:HARNESS_API_KEY='sk-...'
+$env:HARNESS_BASE_URL='https://api.deepseek.com/v1'
+$env:HARNESS_MODEL='deepseek-flash'
+
+# Web UI
+& $node src/cli/main.ts --serve --port 7799 --workspace .
+
+# 三种模式
+& $node src/cli/main.ts --mode standard     -p "看看这个项目"
+& $node src/cli/main.ts --mode ptc          -p "扫一遍 src 里的 TODO"
+& $node src/cli/main.ts --mode long-horizon -p "把默认 deny 补上"
+
+# 离线
+& $node src/cli/main.ts --mock -p "看看项目"
+
+# 测试
+& $node --test --test-isolation=none test/*.test.ts
+```
+
+> DeepSeek 端点当前接受 `deepseek-flash` / `deepseek-v4-pro`。旧配置里的 `deepseek`、`gpt-4o-mini + DeepSeek URL` 会自动归一成 `deepseek-flash`。
+
+## 内核与插件
+
+```text
+src/kernel/               事件、会话、循环、工具协议、prompt、workspace、审批、设置、压缩、插件宿主
+src/plugins/core/         agents / llm / tools / shell / sandbox / environment / ask
+src/plugins/workflow/     modes / ptc / orchestrator
+src/plugins/mcp/          MCP 客户端、注册、匹配、推荐
+src/plugins/web/          HTTP/SSE、Web UI、插件页、Agent 页
+src/plugins/agent-router/ Codex / DSH / 自定义 CLI agent
+src/plugins/mode-ptc/     用户级 PTC 模式插件
+src/plugins/mode-long-horizon/ 用户级长程模式插件
+```
+
+根 `plugins.json` 是内置清单；`.harness/plugins.json` 按 id 覆盖。基础插件带 `required: true`，不可禁用；用户插件可独立开关。
+
+## 配置
+
+| 文件 | 作用 |
+|---|---|
+| `.harness/agents.json` | 标准 / PTC / 长程三份默认 Agent（模型、工具、边界、沙箱、后端、上下文与压缩） |
+| `.harness/agent-backends.json` | Codex / DSH / 自定义 CLI agent 命令模板 |
+| `.harness/plugins.json` | 用户插件与覆盖 |
+| `.harness/session-prefs.json` | 会话置顶 / 重命名 |
+| `.harness/sessions/` | 会话 JSONL |
+| `.harness/runs/` | 运行账本 |
+
+`profiles.json`、`--profile`、角色配置已废弃；旧参数会被忽略，旧模型名会自动迁移。
+
+## UI
+
+| 视图 | 路径 |
+|---|---|
+| 对话 | `/` |
+| 任务图 | `/graph` |
+| 运行视图 | `/runs` |
+| Agent 配置 | `/editor` |
+| 应用设置 | `/settings` |
+| 插件 | `/plugins` |
+
+- DSH 式命令面板 `Ctrl+K`
+- 会话搜索 / 置顶 / 重命名 / 删除 / 分页
+- 输入区两行：模式/模型/工作区/Agent；权限/推理
+- 右侧统一上下文检查器：Agent、工具、MCP、插件状态
+- 插件页：基础锁定、用户开关、创建插件、编辑入口、加载失败原因
+- Agent 页：三模式配置；外部 agent 写权限
+
+## 文档
+
+- [docs/README.md](docs/README.md)：文档索引
+- [docs/architecture.md](docs/architecture.md)：当前内核/插件/数据流
+- [docs/plugins.md](docs/plugins.md)：插件系统与创建插件
+- [docs/agent-router.md](docs/agent-router.md)：Codex / DSH 外部 agent
+- [docs/ui.md](docs/ui.md)：UI 结构与交互
+- [docs/development.md](docs/development.md)：测试、构建、维护
+- [docs/archive/](docs/archive/)：过时设计与历史归档
+
+## 桌面端
+
+```powershell
+$node = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
+& $node desktop\tools\build.mjs --no-installer
+```
+
+产物：`dist\ChangZheng ADM\ChangZheng ADM.exe`。桌面壳只负责启动本地 harness + 窗口/托盘/设置，不再传 `--profile`。
+

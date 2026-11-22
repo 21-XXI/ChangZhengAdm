@@ -1,0 +1,77 @@
+{
+  "generatedAt": "2026-11-21T11:03:06.089Z",
+  "scanner": "grep-based static scan (shell exec denied by policy; no test run performed)",
+  "scope": {
+    "testDir": "test",
+    "testDirExists": true,
+    "glob": "**/*.{test,spec}.ts",
+    "specFilesFound": 0,
+    "totalFiles": 20
+  },
+  "files": [
+    { "path": "test/acceptance.test.ts", "assertCalls": 27, "imports": "node:assert/strict + node:test" },
+    { "path": "test/approvals.test.ts", "assertCalls": 11, "imports": "node:assert/strict + node:test" },
+    { "path": "test/baseline.test.ts", "assertCalls": 24, "imports": "node:assert/strict + node:test" },
+    { "path": "test/bench.test.ts", "assertCalls": 43, "imports": "node:assert/strict + node:test" },
+    { "path": "test/compact.test.ts", "assertCalls": 16, "imports": "node:assert/strict + node:test" },
+    { "path": "test/exports.test.ts", "assertCalls": 29, "imports": "node:assert/strict + node:test" },
+    { "path": "test/ledger.test.ts", "assertCalls": 14, "imports": "node:assert/strict + node:test" },
+    { "path": "test/loop.test.ts", "assertCalls": 24, "imports": "node:assert/strict + node:test" },
+    { "path": "test/mcp.test.ts", "assertCalls": 18, "imports": "node:assert/strict + node:test" },
+    { "path": "test/orchestrator.test.ts", "assertCalls": 34, "imports": "node:assert/strict + node:test" },
+    { "path": "test/profile.test.ts", "assertCalls": 42, "imports": "node:assert/strict + node:test" },
+    { "path": "test/renderers.test.ts", "assertCalls": 24, "imports": "node:assert/strict + node:test" },
+    { "path": "test/repair.test.ts", "assertCalls": 12, "imports": "node:assert/strict + node:test" },
+    { "path": "test/sandbox.test.ts", "assertCalls": 34, "imports": "node:assert/strict + node:test" },
+    { "path": "test/schedule.test.ts", "assertCalls": 11, "imports": "node:assert/strict + node:test" },
+    { "path": "test/search.test.ts", "assertCalls": 26, "imports": "node:assert/strict + node:test" },
+    { "path": "test/session.test.ts", "assertCalls": 13, "imports": "node:assert/strict + node:test" },
+    { "path": "test/tokens.test.ts", "assertCalls": 10, "imports": "node:assert/strict + node:test" },
+    { "path": "test/tools.test.ts", "assertCalls": 24, "imports": "node:assert/strict + node:test" },
+    { "path": "test/web.test.ts", "assertCalls": 60, "imports": "node:assert/strict + node:test" }
+  ],
+  "patterns": {
+    "importStyle": {
+      "assert": "import assert from 'node:assert/strict'  (20/20 files, line 1)",
+      "testRunner": "import { test } from 'node:test'  (20/20 files)",
+      "mochaGlobalsUsed": false,
+      "describeBeforeAfter": 0,
+      "note": "无 describe / beforeEach / afterEach；全部顶层 test() 平铺"
+    },
+    "counts": {
+      "assert.equal": 254,
+      "assert.deepEqual": 46,
+      "assert.ok": 96,
+      "assert.match": 78,
+      "assert.notEqual": 2,
+      "assert.rejects": 9,
+      "assert.throws": 7,
+      "assert.strictEqual": 0,
+      "assert.deepStrictEqual": 0,
+      "assert.fail": 0,
+      "bareAssertCall": 0
+    },
+    "totalAssertCalls": 492,
+    "conventions": [
+      "用 node:assert/strict，所以 assert.equal 已是严格相等断言（可以用 strictEqual 的语义理解）",
+      "assert.rejects / assert.throws 一律用 await 或直接调用，第二参为正则字面量（如 /存在环/），无回调校验写法",
+      "常见第三参为中文说明字符串或模板字符串；模板字符串常用于携带实际值（如 `摘要太长：\\n${rendered}`）",
+      "断言对象多为返回结构字段（result.isError / result.content 匹配错误码 /或 TOOL_*|INVALID_ARGS|SANDBOX_* /）",
+      "错误码统一用 assert.match(content, /ERROR_CODE/) 断言，不用 equal 全量比较"
+    ],
+    "examples": {
+      "equal": "test/acceptance.test.ts:27 assert.equal(result.passed, true)",
+      "deepEqual": "test/baseline.test.ts:48 assert.deepEqual(baseline.nodes[0].dependsOn, [])",
+      "ok": "test/acceptance.test.ts:74 assert.ok(!result.outputTail.includes('line 1\\n'), '不能保留开头，要保留尾部')",
+      "match": "test/approvals.test.ts:47 assert.match(result.content, /TOOL_DENIED/)",
+      "notEqual": "test/compact.test.ts:52 assert.notEqual(list[plan.boundary].message.role, 'tool')",
+      "rejects": "test/mcp.test.ts:174 await assert.rejects(() => client.listTools(), /MCP 错误 -32601/)",
+      "throws": "test/tools.test.ts:32 assert.throws(() => registry.register(tool), /工具重名/)"
+    }
+  },
+  "notes": [
+    "assertCalls 计数口径：文件中所有 assert.<method>( 出现次数（含跨行调用按首行计）。",
+    "counts 来自对 glob **/*.{test,spec}.ts 的 grep 行级匹配计数，与逐文件加总一致（492）。",
+    "未执行 npm test：本会话 shell 被策略拒绝（TOOL_DENIED，--deny-exec）。"
+  ]
+}

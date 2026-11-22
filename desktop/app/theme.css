@@ -1,0 +1,84 @@
+/* ChangZheng ADM 主题：只覆盖 harness 的 --mh-* token，不动它的布局规则。 */
+
+:root {
+  --mh-bg: #140a0c;
+  --mh-surface: #1b0e11;
+  --mh-surface-2: #231217;
+  --mh-surface-3: #2d181e;
+  --mh-line: #3a2229;
+  --mh-line-strong: #57303a;
+  --mh-text: #f2e6e8;
+  --mh-text-dim: #c9a9ae;
+  --mh-text-faint: #917076;
+  --mh-accent: #cf3b46;
+  --mh-accent-soft: #3a1218;
+  --mh-ok: #4cc06a;
+  --mh-warn: #e0a33a;
+  --mh-err: #ff6b70;
+}
+
+::selection {
+  background: rgba(207, 59, 70, .38);
+}
+
+#main {
+  background-image: radial-gradient(1200px 520px at 88% -10%, rgba(190, 40, 52, .16), transparent 60%);
+  background-repeat: no-repeat;
+}
+
+/* 背景图由 ui.css 的 #main::before 统一处理（欢迎页加强、对话里低透明度），
+   这里不再用 :has(.empty) 叠第二张，避免两套遮罩互相打架。 */
+
+#sidebar {
+  background-image: linear-gradient(180deg, rgba(160, 30, 40, .16), transparent 42%);
+}
+
+.brand small {
+  color: var(--mh-accent);
+  letter-spacing: .06em;
+}
+
+.topbar {
+  background-image: linear-gradient(180deg, rgba(120, 22, 30, .12), transparent);
+}
+
+.node-user .bubble {
+  border-color: #4a1c24;
+  background: linear-gradient(180deg, #3d1218, #331016);
+}
+
+.approval {
+  border-color: #6b3a1c;
+  background: #21150a;
+}
+
+/* 滚动条也换到红色系 */
+::-webkit-scrollbar-thumb {
+  background: #3a2229;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #57303a;
+}
+
+/* 标题栏与菜单：沿用 DSH 的 caption/浮层结构，只把材质染成暗红 */
+.titlebar {
+  background: linear-gradient(180deg, #2a1216, var(--mh-surface) 78%);
+}
+.tb-logo {
+  box-shadow: 0 0 0 1px rgba(207, 59, 70, .38), 0 2px 8px rgba(0, 0, 0, .35);
+}
+.tb-pop {
+  background: color-mix(in srgb, #2b1216 84%, transparent);
+}
+.tb-menu-btn[data-open="1"] {
+  box-shadow: inset 0 -1px 0 rgba(207, 59, 70, .55);
+}
+
+/* 应用内设置：分组头用品牌红做一条极细的强调 */
+.settings-group {
+  border-color: var(--mh-line-strong);
+}
+.settings-head {
+  box-shadow: inset 2px 0 0 rgba(207, 59, 70, .55);
+}
+

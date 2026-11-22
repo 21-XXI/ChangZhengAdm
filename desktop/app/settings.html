@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>设置 · ChangZheng ADM</title>
+<style>
+  :root {
+    --bg: #140a0c; --surface: #1b0e11; --surface-2: #241318; --line: #3a2229; --line-strong: #57303a;
+    --text: #f2e6e8; --dim: #c9a9ae; --faint: #917076; --accent: #cf3b46; --ok: #4cc06a;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body {
+    display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+    font: 13px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  header {
+    padding: 0 12px 0 16px; height: 40px; flex: 0 0 40px; border-bottom: 0.5px solid var(--line);
+    display: flex; align-items: center; gap: 10px;
+    background: linear-gradient(180deg, rgba(160, 30, 40, .14), transparent);
+    -webkit-app-region: drag;
+  }
+  header h1 { margin: 0; font-size: 13px; font-weight: 600; }
+  header span { color: var(--faint); font-size: 11.5px; }
+  header .spacer { flex: 1; }
+  header button { -webkit-app-region: no-drag; }
+  main { flex: 1; overflow: auto; padding: 16px 20px 8px; display: flex; flex-direction: column; gap: 16px; }
+  fieldset {
+    margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface); display: flex; flex-direction: column; gap: 10px;
+  }
+  legend { padding: 0 6px; color: var(--dim); font-size: 11.5px; letter-spacing: .04em; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field > label { color: var(--faint); font-size: 11.5px; }
+  .row { display: flex; gap: 8px; }
+  .row > input, .row > select { flex: 1; min-width: 0; }
+  input, select {
+    background: #100709; border: 1px solid var(--line); border-radius: 7px;
+    color: var(--text); padding: 7px 9px; font: inherit; outline: none; width: 100%;
+  }
+  input:focus, select:focus { border-color: #71323c; }
+  input.mono { font-family: var(--mono); font-size: 12px; }
+  .hint { color: var(--faint); font-size: 11px; }
+  .hint.warn { color: var(--warn, #e0a33a); }
+  .check { display: flex; gap: 8px; align-items: center; color: var(--dim); font-size: 12px; }
+  footer {
+    padding: 12px 20px; border-top: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px; background: var(--surface);
+  }
+  footer .spacer { flex: 1; }
+  button {
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+    padding: 6px 13px; border-radius: 7px; font: inherit; cursor: pointer;
+  }
+  button:hover { border-color: var(--line-strong); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:disabled { opacity: .55; cursor: default; }
+  button.ghost { background: transparent; }
+  .status { color: var(--faint); font-size: 11.5px; min-height: 16px; }
+  .status.ok { color: var(--ok); }
+  .status.err { color: #ff8a8f; }
+  .divider { height: 1px; background: var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>设置</h1>
+  <span>改完会重启 agent 服务；工作区里的会话与账本不会丢</span>
+  <span class="spacer"></span>
+  <button id="close" type="button" title="关闭">✕</button>
+</header>
+
+<main>
+  <fieldset>
+    <legend>工作区</legend>
+    <div class="field">
+      <label>agent 的工作根目录（读写边界、.harness、profiles.json 都在这里）</label>
+      <div class="row">
+        <input id="workspace" class="mono" spellcheck="false" />
+        <button id="pick-workspace" type="button">选择…</button>
+      </div>
+      <div class="hint">想让它改别的项目，就把这里指向那个项目的根目录；文件工具会被限制在这个目录内。</div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>模型</legend>
+    <div class="field">
+      <label>API Key（留空 = 离线 mock 模式，不联网）</label>
+      <input id="apiKey" type="password" autocomplete="off" spellcheck="false" />
+      <div class="hint" id="mock-hint"></div>
+    </div>
+    <div class="field">
+      <label>Base URL</label>
+      <input id="baseUrl" class="mono" spellcheck="false" />
+    </div>
+    <div class="field">
+      <label>模型名（留空 = 用 profile 里的 model）</label>
+      <input id="model" class="mono" spellcheck="false" placeholder="deepseek-chat" />
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Agent profile</legend>
+    <div class="field">
+      <label>profile 文件</label>
+      <div class="row">
+        <input id="profileFile" class="mono" spellcheck="false" placeholder="（默认：工作区/profiles.json）" />
+        <button id="pick-profile" type="button">选择…</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label>默认 profile id</label>
+        <select id="profileId"></select>
+      </div>
+      <div class="field">
+        <label>沙箱模式</label>
+        <select id="sandbox">
+          <option value="workspace-write">workspace-write</option>
+          <option value="read-only">read-only</option>
+          <option value="danger-full-access">danger-full-access</option>
+        </select>
+      </div>
+      <div class="field" style="max-width:120px">
+        <label>端口（0=自动）</label>
+        <input id="port" type="number" min="0" max="65535" />
+      </div>
+    </div>
+    <div class="hint">profile 里的工具菜单、读写边界、预算、验收口径在「配置台」改；这里只决定用哪份文件、哪个角色。</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>高级</legend>
+    <div class="field">
+      <label>Node 运行时（留空 = 自动查找 App 自带的 runtime/node.exe）</label>
+      <div class="row">
+        <input id="nodePath" class="mono" spellcheck="false" />
+        <button id="pick-node" type="button">选择…</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>更新源（latest.json，留空 = 不检查更新）</label>
+      <input id="updateFeed" class="mono" spellcheck="false" placeholder="https://…/latest.json" />
+    </div>
+    <div class="divider"></div>
+    <div class="hint" id="about"></div>
+  </fieldset>
+</main>
+
+<footer>
+  <button class="ghost" id="open-workspace" type="button">打开工作区</button>
+  <button class="ghost" id="open-log" type="button">打开日志</button>
+  <span class="spacer"></span>
+  <span class="status" id="status"></span>
+  <button id="cancel" type="button">取消</button>
+  <button class="primary" id="save" type="button">保存并重启</button>
+</footer>
+
+<script>
+  const api = window.adm;
+  const $ = (id) => document.getElementById(id);
+  let config = null;
+
+  function setStatus(text, tone) {
+    const node = $('status');
+    node.textContent = text || '';
+    node.className = 'status' + (tone ? ` ${tone}` : '');
+  }
+
+  function refreshMockHint() {
+    const hasKey = $('apiKey').value.trim().length > 0;
+    $('mock-hint').textContent = hasKey
+      ? '会使用上面的 Key 调用模型；保存在本机配置里。'
+      : '当前为空：启动后用离线 mock 模型，只验证界面与工具链路，不会真的调用模型。';
+    $('mock-hint').className = 'hint' + (hasKey ? '' : ' warn');
+  }
+
+  function fillProfiles(profiles, selected) {
+    const select = $('profileId');
+    select.textContent = '';
+    for (const profile of profiles) {
+      const option = document.createElement('option');
+      option.value = profile.id;
+      option.textContent = `${profile.id} · ${profile.name || ''}`;
+      select.append(option);
+    }
+    if (selected) select.value = selected;
+  }
+
+  async function loadProfilesFromWorkspace(selected) {
+    const file = $('profileFile').value.trim();
+    const profiles = await api.profileIds(file || undefined);
+    if (profiles.length > 0) {
+      fillProfiles(profiles, selected);
+      return;
+    }
+    fillProfiles([{ id: 'implement', name: '实现者' }], selected);
+  }
+
+  async function load() {
+    config = await api.getConfig();
+    $('workspace').value = config.workspace || '';
+    $('apiKey').value = config.apiKey || '';
+    $('baseUrl').value = config.baseUrl || '';
+    $('model').value = config.model || '';
+    $('profileFile').value = config.profileFile || '';
+    $('sandbox').value = config.sandbox || 'workspace-write';
+    $('port').value = config.port ?? 0;
+    $('nodePath').value = config.nodePath || '';
+    $('updateFeed').value = config.updateFeed || '';
+    await loadProfilesFromWorkspace(config.profileId || 'implement');
+    refreshMockHint();
+
+    const info = await api.versions();
+    $('about').textContent = `v${info.app} · Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node} · harness ${info.harness}`;
+  }
+
+  $('apiKey').addEventListener('input', refreshMockHint);
+
+  $('pick-workspace').addEventListener('click', async () => {
+    const dir = await api.pickDirectory();
+    if (dir) $('workspace').value = dir;
+  });
+  $('pick-profile').addEventListener('click', async () => {
+    const file = await api.pickFile([{ name: 'profile JSON', extensions: ['json'] }]);
+    if (file) {
+      $('profileFile').value = file;
+      await loadProfilesFromWorkspace();
+    }
+  });
+  $('pick-node').addEventListener('click', async () => {
+    const file = await api.pickFile([{ name: 'node.exe', extensions: ['exe'] }]);
+    if (file) $('nodePath').value = file;
+  });
+
+  $('open-workspace').addEventListener('click', () => api.openWorkspace());
+  $('open-log').addEventListener('click', () => api.openLog());
+  $('cancel').addEventListener('click', () => window.close());
+  $('close').addEventListener('click', () => window.close());
+
+  $('save').addEventListener('click', async () => {
+    $('save').disabled = true;
+    setStatus('正在保存并重启服务…');
+    try {
+      await api.saveConfig({
+        ...config,
+        workspace: $('workspace').value.trim(),
+        apiKey: $('apiKey').value.trim(),
+        baseUrl: $('baseUrl').value.trim(),
+        model: $('model').value.trim(),
+        profileFile: $('profileFile').value.trim(),
+        profileId: $('profileId').value,
+        sandbox: $('sandbox').value,
+        port: Number($('port').value) || 0,
+        nodePath: $('nodePath').value.trim(),
+        updateFeed: $('updateFeed').value.trim(),
+      });
+      setStatus('已保存，正在重启服务…', 'ok');
+      setTimeout(() => window.close(), 300);
+    } catch (error) {
+      setStatus(error && error.message ? error.message : String(error), 'err');
+      $('save').disabled = false;
+    }
+  });
+
+  load().catch((error) => setStatus(error && error.message ? error.message : String(error), 'err'));
+</script>
+</body>
+</html>

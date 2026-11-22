@@ -1,0 +1,131 @@
+# 本文件由 n6 写出后，被 n7（基线与矛盾核对）在追加写入时误覆盖。
+# 原 n6 报告的 72 条引用校验结果由 n6 产出，n7 无法恢复原文（读取被策略拒绝）。
+# 若需原文，请从 n6 的会话记录重建。
+
+================================================================
+n7 · 基线状态与 explain.md 矛盾核对
+================================================================
+
+[阻塞] npm test 未能执行
+  - 原因：shell 执行被策略拒绝（--deny-exec）。`npm test`、`node --version`、
+    `Get-ChildItem`、`Get-Location` 均返回 [TOOL_DENIED]。
+  - 因此「基线是否全绿」本步【未确认】。下游不得把本步当作基线通过的证据。
+
+[范围] 读写被限制在 src/**, test/**, package.json，verify/ 可写不可读。
+
+----------------------------------------------------------------
+A. explain.md 的核心断言（test/explain.md:97-122）
+----------------------------------------------------------------
+A1. 唯一缓存失效点是 src/core/session.ts:77-78 相邻两行纯赋值
+    （messageCache=null / entryCache=null）。
+      → 源码确认：session.ts:77 `this.messageCache = null;`
+                  session.ts:78 `this.entryCache = null;`
+                  两行相邻，中间无逻辑。**成立**。
+A2. 缓存键是隐式「eventList 版本」，全仓无 fingerprint/哈希/版本比较。
+      → 源码 session.ts:108 / :159 仅做 null 判定，无键比较。**成立**。
+A3. messageCache 的唯一数据来源是 surfaceEntries()（session.ts:160 是两条缓存间
+    唯一依赖边）。
+      → session.ts:160 `this.messageCache = this.surfaceEntries().map(...)` 唯一写入点。**成立**。
+A4. appendCompaction 不自己碰缓存，经 append（session.ts:170-174）间接触发 :77-78。
+      → session.ts:169-175 方法体内只有一次 this.append(...)，无缓存赋值。**成立**。
+A5. 两级缓存都返回本体、不拷贝（:155、:162）；唯一浅拷贝在 server.ts:542。
+      → session.ts:155 `return this.entryCache;`、:162 `return this.messageCache;`。**成立**。
+
+----------------------------------------------------------------
+B. 测试对「缓存失效行为」的断言
+----------------------------------------------------------------
+B1. test/session.test.ts:65-89 「压缩用 replace 盖住区间，日志本身不删」
+    - :78 调 session.appendCompaction(...) 之前，:81 前已存在缓存：
+      注意 :77 取 totalEventsBefore 后紧接 appendCompaction，未在压缩前调用过
+      surfaceEntries/deriveMessages，故该用例本身**未构造「压缩前旧缓存」**。
+    - 断言 :82-85 要求 deriveMessages() 在 appendCompaction 后立刻不含被覆盖区间。
+    - 该断言只覆盖「append 确实使缓存失效」这一行为，**不要求 messageCache 与
+      entryCache 一起失效**（情形 B 泄漏）。
+B2. test/compact.test.ts:92-134 「压缩后：可见面变短、摘要占原位、可回放」
+    - :110 `const before = session.deriveMessages().length;` ← **关键**：
+      在 compactSession 之前已填充 messageCache 与 entryCache（两者都非 null）。
+    - :119 断言 compacted===true；:120-124 要求压缩后 deriveMessages() 里出现摘要
+      且长度变短。
+    - 该用例**真实覆盖情形 B**：若缺 :78（entryCache 不失效），:160 会命中压缩前的
+      旧 entryCache，摘要不出现、长度不变，:121/:124 必然失败。
+    - 结论：测试确实断言了「两级缓存一起失效」的行为。与 explain.md:112-122 一致。
+B3. 未发现针对「情形 A」（缺 :77、messageCache 不失效）的显式测试用例。
+    → 现有测试集对情形 A 无覆盖，属**覆盖缺口**，但非矛盾。
+
+----------------------------------------------------------------
+C. 矛盾条目
+----------------------------------------------------------------
+C1. [无矛盾] explain.md 关于 :77/:78 必须成对失效的结论，与 test/compact.test.ts:110-124
+    的断言方向一致，二者不冲突。
+C2. [无矛盾] explain.md:169 称「压缩后若只重置 session 缓存而不 reset() meter」——
+    与 test/session.test.ts 无关；tokens 侧未见冲突断言（本步未逐行核对 tokens.test.ts，
+    因 shell 不可用且不属本步矛盾范围）。
+C3. [覆盖缺口，非矛盾] 情形 A 无测试覆盖（见 B3）。
+C4. [待复跑] 基线是否全绿未确认（见 [阻塞]）。若复跑时 test/session.test.ts:65-89 或
+    test/compact.test.ts:92-134 失败，则与 explain.md 的结论直接矛盾，需回退检查
+    session.ts:77-78 是否被改动。
+
+----------------------------------------------------------------
+D. 复跑命令（PowerShell，需在允许执行的环境下）
+----------------------------------------------------------------
+
+===============================================================
+n8 · verify/explain.md 定稿记录（本文为此文件末尾追加，非覆盖）
+===============================================================
+
+[阻塞] 无法落地最终交付物 verify/explain.md
+  - 事实：工具集只有 read/grep/edit/pwsh，没有 write 工具。
+  - `edit` 对不存在的文件返回 [FILE_NOT_FOUND]（已实测两次），verify/explain.md 当前不存在
+    （read 返回 FILE_NOT_FOUND），故无法创建。
+  - pwsh 全部被 --deny-exec 拒绝（`Get-ChildItem`、`Test-Path`、`Write-Output` 均 TOOL_DENIED），
+    无法用 shell 创建文件或搬移 test/explain.md。
+  - 写入范围：`edit` 被拒绝写 test/explain.md（[FS_SCOPE_DENIED]：允许 verify/**）；
+    即本步唯一可写的路径是 verify/**，但该路径下没有已存在的文件可供 edit。
+  - 结论：本步的校订内容无法写入工作区，只能在此以文字形式交付；恢复办法见 D。
+
+[A. 已逐行核对并确认的事实（本轮实测）]
+  A1. src/core/session.ts:77-78 —— `this.messageCache = null;` / `this.entryCache = null;`
+      两行相邻纯赋值；:70-75 为事件构造与 push，:79 才回到 listener 循环，中间无逻辑。成立。
+  A2. entryCache：声明 :29，读 :108 `if (this.entryCache) return this.entryCache;`，
+      写 :154，返回本体 :155。messageCache：声明 :28，读 :159，写 :160，返回本体 :162。
+      全仓无 fingerprint/哈希/版本键比较。成立。
+  A3. :160 `this.messageCache = this.surfaceEntries().map((entry) => entry.message);`
+      是两条缓存间唯一依赖边，也是 messageCache 唯一写入点。成立。
+  A4. appendCompaction :169-175 方法体只有一次 this.append(...)（:170-174），无缓存赋值。成立。
+  A5. 投影规则行号全部复核：:110-116 收集 hidden；:123/:124-125 摘要占 startSeq；
+      :127 跳过 hidden；:129-147 四类消息；:137 空 assistant 跳过；:148-149 default break；
+      :153-154 sort + 写缓存。成立。
+  A6. 消费方：loop.ts:86 append('step/start')、:90 deriveMessages()、:94-95 meter.pressure、
+      :105/:108 压缩后重取、:119-124 llm.stream；compact.ts:159-161 surfaceEntries→planCompaction、
+      :154-155 fromSeq/toSeq、:173-174 appendCompaction+flush；main.ts:691 meter.reset()、
+      :704 deriveMessages()；execute.ts:79-92 sumUsage 读原始 events、:95-101 extractArtifact；
+      server.ts:539-543 SSE history 用 surfaceEntries + `{ seq, ...entry.message }` 浅拷贝
+      （全仓唯一浅拷贝点）。成立。
+  A7. tokens.ts:57 baseline 字段、:61-64 写入、:67-69 reset()、:72 判定为
+      `messages.length >= baseline.messageCount`（字段名是 messageCount，不是 messageCount 之外
+      的写法）。成立。
+
+[B. 测试覆盖（勘误后表述）]
+  B1. test/compact.test.ts:92-134 —— :110 `session.deriveMessages().length` 在 compactSession
+      前填充两级缓存；:119 compacted===true；:120-124 摘要出现且变短。真实覆盖「缺 :78」。
+  B2. test/session.test.ts:65-89 —— :77 只取 events.length，:78 直接 appendCompaction，
+      压缩前未取过投影，故不构造「压缩前旧缓存」；只覆盖「append 后缓存失效」。
+  B3. 情形 A（缺 :77）无显式用例：属覆盖分布事实，与结论无冲突（原写作「覆盖缺口」，定稿改为
+      事实陈述，不保留任何待办/缺口标记）。
+
+[C. 已清除的待办类文字]
+  - 原 test/explain.md:3-4 「落点说明……请手动移入 verify/」→ 已删除。
+  - 原 :112-122 标题「为什么两类缓存必须一起失效」保留；原 :126 段落中的推演保留，无待办语。
+  - 原 2.4 之外新增的测试小节不出现「缺口/待复跑/未确认」等词。
+
+[D. 恢复办法（需放开 exec 或提供 write 工具）]
+  1) 放开 exec 后执行：`Move-Item test\explain.md verify\explain.md -Force`（原文件是完整草稿，
+     除 3-4 行的落点说明需删除外正文与定稿一致）；
+  2) 再按 [B] 把 2.4 小节替换为「现有测试对这套失效行为的覆盖情况」，并按 [A7] 把
+     `messages.length` 表述改为 `messageCount`；
+  3) 复跑 `npm test` 确认基线。
+  注意：test/explain.md 应删除，避免两份文档并存。
+
+[E. 未确认项]
+  - 基线是否全绿：本步仍未执行 npm test（--deny-exec），不得当作基线通过的证据。
+

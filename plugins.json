@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "id": "core",
+      "title": "Core",
+      "description": "预设、模型适配、文件/搜索/Shell 工具、沙箱、环境探测、对齐询问",
+      "entry": "src/plugins/core/index.ts",
+      "required": true
+    },
+    {
+      "id": "workflow",
+      "title": "Workflow",
+      "description": "模式元数据、PTC 运行时、任务编排/验收/账本",
+      "entry": "src/plugins/workflow/index.ts",
+      "required": true
+    },
+    {
+      "id": "mcp",
+      "title": "MCP",
+      "description": "MCP 客户端、工具注册、按需匹配与推荐",
+      "entry": "src/plugins/mcp/index.ts",
+      "required": true
+    },
+    {
+      "id": "web",
+      "title": "Web UI",
+      "description": "HTTP/SSE、审批/询问桥、Web 界面与插件开关页",
+      "entry": "src/plugins/web/index.ts",
+      "required": true
+    },
+    {
+      "id": "agent-router",
+      "title": "Agent Router",
+      "description": "把 Codex / DSH / 自定义 CLI agent 接到聊天或长程节点",
+      "entry": "src/plugins/agent-router/index.ts"
+    },
+    {
+      "id": "mode-ptc",
+      "title": "PTC 批量工具模式",
+      "description": "一段 JS 程序里批量调用 tools.*",
+      "entry": "src/plugins/mode-ptc/index.ts",
+      "requires": [
+        "workflow"
+      ]
+    },
+    {
+      "id": "mode-long-horizon",
+      "title": "长程任务模式",
+      "description": "默认系统 agent 对话、编排角色、任务图与账本",
+      "entry": "src/plugins/mode-long-horizon/index.ts",
+      "requires": [
+        "workflow"
+      ]
+    }
+  ]
+}

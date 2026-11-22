@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>启动失败 · ChangZheng ADM</title>
+<style>
+  :root {
+    --bg: #140a0c; --surface: #1b0e11; --line: #3a2229; --line-strong: #57303a;
+    --text: #f2e6e8; --dim: #c9a9ae; --faint: #917076; --accent: #cf3b46; --err: #ff8a8f;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body {
+    display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+    font: 13px/1.65 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    background-image:
+      radial-gradient(900px 420px at 80% -10%, rgba(190, 40, 52, .18), transparent 60%),
+      url("adm-asset://local/background.png");
+    background-size: auto, cover;
+    background-position: center, center 40%;
+    background-repeat: no-repeat, no-repeat;
+    background-blend-mode: normal, luminosity;
+  }
+  .window-bar {
+    flex: 0 0 40px; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px;
+    border-bottom: 0.5px solid var(--line); background: rgba(27, 14, 17, .82);
+    -webkit-app-region: drag;
+  }
+  .window-bar .name { font-size: 12px; color: var(--dim); letter-spacing: .04em; }
+  .window-bar .spacer { flex: 1; }
+  .window-bar button { -webkit-app-region: no-drag; padding: 3px 9px; }
+  .card {
+    margin: auto; width: min(780px, 86vw); padding: 26px 28px;
+    background: rgba(20, 10, 12, .92); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand b { font-size: 15px; letter-spacing: .04em; }
+  .brand span { color: var(--faint); font-size: 11px; letter-spacing: .22em; text-transform: uppercase; }
+  h1 { margin: 0; font-size: 15px; color: var(--err); }
+  .message {
+    margin: 0; padding: 12px 14px; max-height: 260px; overflow: auto;
+    background: #100709; border: 1px solid var(--line); border-radius: 9px;
+    font: 12px/1.6 var(--mono); color: #e8c9cc; white-space: pre-wrap; word-break: break-word;
+  }
+  .meta { color: var(--faint); font-size: 11.5px; word-break: break-all; }
+  .meta code { font-family: var(--mono); color: var(--dim); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  button {
+    border: 1px solid var(--line); background: #241318; color: var(--text);
+    padding: 7px 15px; border-radius: 7px; font: inherit; cursor: pointer;
+  }
+  button:hover { border-color: var(--line-strong); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .hint { color: var(--faint); font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="window-bar">
+  <span class="name">ChangZheng ADM</span>
+  <span class="spacer"></span>
+  <button id="quit-top" type="button" title="退出">✕</button>
+</div>
+<div class="card">
+  <div class="brand"><b>ChangZheng ADM</b><span>startup failed</span></div>
+  <h1 id="headline">agent 服务没能启动</h1>
+  <pre class="message" id="message">（没有更多信息）</pre>
+  <div class="meta">日志：<code id="log">—</code></div>
+  <div class="hint">常见原因：没有安装 Node ≥ 24、profile 文件写坏、API Key / Base URL 填错、端口被占用。</div>
+  <div class="actions">
+    <button class="primary" id="retry">重试启动</button>
+    <button id="settings">打开设置</button>
+    <button id="open-log">打开日志</button>
+    <button id="quit">退出</button>
+  </div>
+</div>
+
+<script>
+  const api = window.adm;
+  const params = new URLSearchParams(location.search);
+  const message = params.get('message') || '';
+  const log = params.get('log') || '';
+
+  document.getElementById('message').textContent = message || '（服务没有返回错误信息）';
+  document.getElementById('log').textContent = log || '—';
+
+  document.getElementById('retry').addEventListener('click', async () => {
+    const button = document.getElementById('retry');
+    button.disabled = true;
+    button.textContent = '正在重试…';
+    try {
+      await api.restart();
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = '重试启动';
+      document.getElementById('message').textContent = error && error.message ? error.message : String(error);
+    }
+  });
+  document.getElementById('settings').addEventListener('click', () => api.openSettings());
+  document.getElementById('open-log').addEventListener('click', () => api.openLog());
+  document.getElementById('quit').addEventListener('click', () => api.quit());
+  document.getElementById('quit-top').addEventListener('click', () => api.quit());
+</script>
+</body>
+</html>

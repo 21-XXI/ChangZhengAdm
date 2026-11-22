@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>ChangZheng ADM</title>
+<style>
+  :root {
+    --red: #cf3b46;
+    --red-deep: #6d1119;
+    --cream: #f4e8dc;
+    --line: rgba(244, 232, 220, .14);
+    --muted: rgba(244, 232, 220, .56);
+  }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #2a0b0d; }
+  body {
+    position: relative;
+    display: flex; flex-direction: column;
+    padding: 30px 36px 20px; box-sizing: border-box;
+    color: var(--cream);
+    font: 13px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    user-select: none;
+    border: 1px solid rgba(207, 59, 70, .35);
+  }
+  .bg, .shade { position: absolute; inset: 0; pointer-events: none; }
+  .bg {
+    background: url("adm-asset://local/background.png") center 32% / cover no-repeat;
+    opacity: .38; filter: saturate(.92) contrast(1.02);
+  }
+  .shade {
+    background:
+      radial-gradient(120% 80% at 50% -10%, rgba(207, 59, 70, .38), transparent 58%),
+      linear-gradient(180deg, rgba(24, 8, 10, .55), rgba(18, 6, 8, .94) 72%);
+  }
+  .drag { position: absolute; inset: 0; -webkit-app-region: drag; }
+  .content {
+    position: relative; z-index: 1;
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 18px; text-align: center; min-height: 0;
+  }
+  .title {
+    width: min(720px, 84%);
+    filter: drop-shadow(0 12px 34px rgba(0, 0, 0, .55));
+    -webkit-app-region: no-drag;
+  }
+  .tag {
+    letter-spacing: .38em; text-transform: uppercase;
+    font-size: 10.5px; color: var(--muted);
+  }
+  .bar {
+    position: relative; width: 320px; height: 2px; margin-top: 8px;
+    background: rgba(244, 232, 220, .12); border-radius: 99px; overflow: hidden;
+  }
+  .bar::after {
+    content: ""; position: absolute; top: 0; bottom: 0; width: 34%;
+    background: linear-gradient(90deg, transparent, var(--red), transparent);
+    animation: slide 1.25s ease-in-out infinite;
+  }
+  @keyframes slide {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(340%); }
+  }
+  .status { display: flex; flex-direction: column; gap: 4px; min-height: 40px; }
+  .status b { font-weight: 600; font-size: 13.5px; letter-spacing: .02em; }
+  .status span { color: var(--muted); font-size: 11.5px; max-width: 640px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .foot {
+    position: relative; z-index: 1; display: flex; align-items: center; gap: 10px;
+    color: var(--muted); font-size: 11px; letter-spacing: .04em;
+  }
+  .foot .spacer { flex: 1; }
+  .mode {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .03);
+  }
+  .mode::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--red); box-shadow: 0 0 10px var(--red); }
+  button {
+    -webkit-app-region: no-drag;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .04);
+    color: var(--cream); padding: 4px 12px; border-radius: 7px;
+    font: inherit; font-size: 11px; cursor: pointer;
+  }
+  button:hover { border-color: rgba(207, 59, 70, .6); background: rgba(207, 59, 70, .16); }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="shade"></div>
+<div class="drag"></div>
+
+<div class="content">
+  <img class="title" src="adm-asset://local/title.png" alt="ChangZheng ADM" />
+  <div class="tag">coding agent · windows desktop</div>
+  <div class="bar"></div>
+  <div class="status">
+    <b id="status-title">正在启动 agent 服务…</b>
+    <span id="status-detail">首次启动会初始化工作区与 profiles.json</span>
+  </div>
+</div>
+
+<div class="foot">
+  <span class="mode" id="mode">初始化</span>
+  <span class="spacer"></span>
+  <span id="version">v0.1.0</span>
+  <button id="quit">退出</button>
+</div>
+
+<script>
+  const api = window.adm;
+  const $ = (id) => document.getElementById(id);
+
+  api.onSplashStatus((data) => {
+    if (!data) return;
+    if (data.title) $('status-title').textContent = data.title;
+    if (data.detail) $('status-detail').textContent = data.detail;
+    if (data.mode) $('mode').textContent = data.mode;
+  });
+
+  api.versions().then((info) => {
+    $('version').textContent = `v${info.app} · Electron ${info.electron}`;
+    $('mode').textContent = info.mock ? '离线 mock（未配置 API Key）' : '在线';
+  }).catch(() => {});
+
+  $('quit').addEventListener('click', () => api.quit());
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') api.quit();
+  });
+</script>
+</body>
+</html>

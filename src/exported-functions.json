@@ -1,0 +1,266 @@
+{
+  "bench/run.ts": [
+    "renderReport",
+    "runBench",
+    "summarize"
+  ],
+  "cli/main.ts": [],
+  "kernel/agent.ts": [],
+  "kernel/approvals.ts": [
+    "createApprovalHooks",
+    "describeCall"
+  ],
+  "kernel/compact.ts": [
+    "compactSession",
+    "planCompaction"
+  ],
+  "kernel/events.ts": [],
+  "kernel/glob.ts": [
+    "globToRegExp",
+    "matchesAny",
+    "normalizeRelative"
+  ],
+  "kernel/ids.ts": [
+    "isAbortError",
+    "newId",
+    "nowIso"
+  ],
+  "kernel/loop.ts": [
+    "runTurn"
+  ],
+  "kernel/path.ts": [
+    "resolveInsideWorkspace"
+  ],
+  "kernel/permissions.ts": [
+    "createPermissionHooks"
+  ],
+  "kernel/plugin/context.ts": [
+    "createPluginContext",
+    "createPluginState",
+    "emitPluginEvent"
+  ],
+  "kernel/plugin/host.ts": [
+    "resolvePluginOrder"
+  ],
+  "kernel/plugin/manifest.ts": [
+    "loadPluginEntries",
+    "loadPluginEntry",
+    "loadPluginManifests",
+    "mergePluginManifests",
+    "pluginConfigPath",
+    "readPluginConfig",
+    "workspacePluginConfigPath"
+  ],
+  "kernel/plugin/types.ts": [],
+  "kernel/prompt/context.ts": [
+    "renderTurnContext"
+  ],
+  "kernel/prompt/sections.ts": [
+    "assemblePrompt",
+    "buildSections",
+    "buildSystemPrompt"
+  ],
+  "kernel/repair.ts": [
+    "repairSession"
+  ],
+  "kernel/runner.ts": [],
+  "kernel/scope.ts": [
+    "assertScope",
+    "checkScope",
+    "filterReadable"
+  ],
+  "kernel/session.ts": [],
+  "kernel/settings.ts": [
+    "isPermissionMode",
+    "isReasoningEffort",
+    "readSessionSettings"
+  ],
+  "kernel/store.ts": [],
+  "kernel/tokens.ts": [
+    "estimateConversation",
+    "estimateMessageTokens",
+    "estimateTokens",
+    "estimateToolSchemaTokens"
+  ],
+  "kernel/tools/executor.ts": [
+    "executeBatch"
+  ],
+  "kernel/tools/pipeline.ts": [
+    "parseArgs",
+    "runTool",
+    "validateArgs"
+  ],
+  "kernel/tools/registry.ts": [
+    "defineTool"
+  ],
+  "kernel/workspace.ts": [
+    "assertSessionWorkspace",
+    "canonicalWorkspacePath",
+    "defaultWorkspaceTitle",
+    "derivedWorkspaceId",
+    "describeWorkspace",
+    "ensureWorkspace",
+    "readWorkspaceRecord",
+    "workspaceFromEnv",
+    "workspaceHome"
+  ],
+  "plugins/core/ask/ask.ts": [
+    "createAskUserTool"
+  ],
+  "plugins/core/ask/index.ts": [],
+  "plugins/core/environment/index.ts": [],
+  "plugins/core/environment/probe.ts": [
+    "describeProbes",
+    "isDirectory",
+    "probeProject",
+    "renderProjectEnv"
+  ],
+  "plugins/core/index.ts": [],
+  "plugins/core/llm/index.ts": [
+    "createLlmAdapter"
+  ],
+  "plugins/core/llm/mock.ts": [],
+  "plugins/core/llm/openai.ts": [
+    "toOpenAiMessages"
+  ],
+  "plugins/core/presets/defaults.ts": [
+    "builtinRoleProfiles",
+    "mergeRoleProfiles",
+    "systemAgentProfile"
+  ],
+  "plugins/core/presets/index.ts": [],
+  "plugins/core/presets/profile.ts": [
+    "buildTools",
+    "estimateToolSchemaChars",
+    "findProfile",
+    "loadProfiles",
+    "toolCatalog",
+    "validateProfiles"
+  ],
+  "plugins/core/sandbox/backends.ts": [
+    "buildBwrapArgv",
+    "buildPassthroughArgv",
+    "buildSeatbeltArgv",
+    "buildSeatbeltProfile",
+    "buildWslArgv",
+    "toWslPath"
+  ],
+  "plugins/core/sandbox/index.ts": [],
+  "plugins/core/sandbox/manager.ts": [
+    "createHostEnvironment"
+  ],
+  "plugins/core/sandbox/types.ts": [
+    "modeAllowsWrite"
+  ],
+  "plugins/core/shell/index.ts": [],
+  "plugins/core/shell/shell.ts": [
+    "candidateArgvs",
+    "createShellTool",
+    "shellWorld"
+  ],
+  "plugins/core/tools/exports.ts": [
+    "collectExportedFunctions",
+    "exportedFunctionMap",
+    "extractExportedFunctions",
+    "listSourceFiles",
+    "maskNonCode"
+  ],
+  "plugins/core/tools/files.ts": [
+    "createFileTools"
+  ],
+  "plugins/core/tools/index.ts": [],
+  "plugins/core/tools/search.ts": [
+    "createSearchTools"
+  ],
+  "plugins/core/tools/todo.ts": [
+    "readTodoBoard"
+  ],
+  "plugins/mcp/catalog.ts": [
+    "describeMcpSelection",
+    "matchMcpTools",
+    "resolveNodeMcpTools"
+  ],
+  "plugins/mcp/client.ts": [],
+  "plugins/mcp/config.ts": [
+    "connectMcpServers",
+    "loadMcpConfig"
+  ],
+  "plugins/mcp/index.ts": [],
+  "plugins/mcp/mcp-suggest.ts": [
+    "createSuggestMcpTool"
+  ],
+  "plugins/mcp/protocol.ts": [
+    "flattenContent"
+  ],
+  "plugins/mcp/registry.ts": [
+    "registerMcpTools"
+  ],
+  "plugins/mcp/suggestions.ts": [
+    "suggestMcpServers",
+    "suggestionConfig"
+  ],
+  "plugins/mcp/transport.ts": [],
+  "plugins/mode-long-horizon/index.ts": [],
+  "plugins/mode-ptc/index.ts": [],
+  "plugins/web/index.ts": [],
+  "plugins/web/server.ts": [],
+  "plugins/workflow/index.ts": [],
+  "plugins/workflow/modes/index.ts": [],
+  "plugins/workflow/modes/modes.ts": [
+    "findMode",
+    "modeAddsTools",
+    "modeCatalog",
+    "modeLabel",
+    "modeSections",
+    "parseMode",
+    "requireMode"
+  ],
+  "plugins/workflow/modes/types.ts": [],
+  "plugins/workflow/orchestrator/acceptance.ts": [
+    "createSpawnRunner",
+    "evaluateAcceptance",
+    "renderAcceptanceResult",
+    "shellArgv"
+  ],
+  "plugins/workflow/orchestrator/baseline.ts": [
+    "buildBaselineGraph",
+    "compareRuns",
+    "splitByKind"
+  ],
+  "plugins/workflow/orchestrator/execute.ts": [
+    "executeGraph"
+  ],
+  "plugins/workflow/orchestrator/index.ts": [],
+  "plugins/workflow/orchestrator/orchestrate.ts": [
+    "createOrchestrationTools"
+  ],
+  "plugins/workflow/orchestrator/plan.ts": [
+    "extractJson",
+    "planGraph",
+    "shouldSingleNode",
+    "validateTaskGraph"
+  ],
+  "plugins/workflow/orchestrator/schedule.ts": [
+    "hasWriteConflict",
+    "planWaves"
+  ],
+  "plugins/workflow/orchestrator/store.ts": [],
+  "plugins/workflow/orchestrator/tasks.ts": [
+    "loadTask",
+    "saveTask",
+    "taskFile",
+    "taskRelativePath",
+    "tasksDir",
+    "updateTask"
+  ],
+  "plugins/workflow/orchestrator/types.ts": [],
+  "plugins/workflow/ptc/index.ts": [],
+  "plugins/workflow/ptc/ptc.ts": [
+    "createPtcTool",
+    "ensurePtcTool"
+  ],
+  "plugins/workflow/ptc/runtime.ts": [
+    "renderPtcResult",
+    "runPtcProgram"
+  ]
+}

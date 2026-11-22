@@ -1,0 +1,3659 @@
+/*
+ * mini-harness Web 客户端。
+ *
+ * 界面结构照 DSH 的 AppFrame：左侧栏（导航 + 当前面板的列表）、中栏（对话/任务图/运行/配置）、
+ * 右侧栏（贴边详情）。对话是"节点流"：user / assistant-step / tool-call / turn-tail。
+ */
+
+const $ = (sel) => document.querySelector(sel);
+const DESKTOP = Boolean(window.adm);
+
+/* 像素艺术字：革命尚未成功 / 同志仍需努力（由 desktop/tools 里的脚本生成，点阵矩形 → SVG，缩放不糊） */
+const HERO_SVG = `<svg class="hero-svg" viewBox="0 0 116 46" shape-rendering="crispEdges" aria-hidden="true"><g class="hero-line hero-line-1"><rect x="13" y="2" width="1" height="1"/>
+<rect x="28" y="2" width="2" height="1"/>
+<rect x="66" y="2" width="1" height="1"/>
+<rect x="87" y="2" width="1" height="1"/>
+<rect x="90" y="2" width="1" height="1"/>
+<rect x="6" y="3" width="1" height="1"/>
+<rect x="12" y="3" width="2" height="1"/>
+<rect x="28" y="3" width="2" height="1"/>
+<rect x="47" y="3" width="2" height="1"/>
+<rect x="66" y="3" width="2" height="1"/>
+<rect x="87" y="3" width="1" height="1"/>
+<rect x="90" y="3" width="2" height="1"/>
+<rect x="107" y="3" width="1" height="1"/>
+<rect x="2" y="4" width="16" height="1"/>
+<rect x="27" y="4" width="4" height="1"/>
+<rect x="41" y="4" width="2" height="1"/>
+<rect x="47" y="4" width="2" height="1"/>
+<rect x="53" y="4" width="2" height="1"/>
+<rect x="66" y="4" width="2" height="1"/>
+<rect x="87" y="4" width="1" height="1"/>
+<rect x="91" y="4" width="2" height="1"/>
+<rect x="107" y="4" width="1" height="1"/>
+<rect x="6" y="5" width="2" height="1"/>
+<rect x="12" y="5" width="2" height="1"/>
+<rect x="26" y="5" width="2" height="1"/>
+<rect x="30" y="5" width="2" height="1"/>
+<rect x="42" y="5" width="2" height="1"/>
+<rect x="47" y="5" width="2" height="1"/>
+<rect x="52" y="5" width="2" height="1"/>
+<rect x="60" y="5" width="13" height="1"/>
+<rect x="87" y="5" width="2" height="1"/>
+<rect x="91" y="5" width="1" height="1"/>
+<rect x="97" y="5" width="7" height="1"/>
+<rect x="107" y="5" width="1" height="1"/>
+<rect x="6" y="6" width="2" height="1"/>
+<rect x="12" y="6" width="2" height="1"/>
+<rect x="25" y="6" width="2" height="1"/>
+<rect x="31" y="6" width="2" height="1"/>
+<rect x="43" y="6" width="2" height="1"/>
+<rect x="47" y="6" width="2" height="1"/>
+<rect x="51" y="6" width="2" height="1"/>
+<rect x="61" y="6" width="12" height="1"/>
+<rect x="79" y="6" width="15" height="1"/>
+<rect x="100" y="6" width="1" height="1"/>
+<rect x="104" y="6" width="1" height="1"/>
+<rect x="106" y="6" width="2" height="1"/>
+<rect x="6" y="7" width="8" height="1"/>
+<rect x="23" y="7" width="4" height="1"/>
+<rect x="31" y="7" width="5" height="1"/>
+<rect x="47" y="7" width="2" height="1"/>
+<rect x="51" y="7" width="1" height="1"/>
+<rect x="66" y="7" width="2" height="1"/>
+<rect x="79" y="7" width="2" height="1"/>
+<rect x="87" y="7" width="1" height="1"/>
+<rect x="100" y="7" width="1" height="1"/>
+<rect x="104" y="7" width="9" height="1"/>
+<rect x="9" y="8" width="2" height="1"/>
+<rect x="21" y="8" width="3" height="1"/>
+<rect x="26" y="8" width="6" height="1"/>
+<rect x="34" y="8" width="3" height="1"/>
+<rect x="41" y="8" width="14" height="1"/>
+<rect x="66" y="8" width="2" height="1"/>
+<rect x="79" y="8" width="2" height="1"/>
+<rect x="87" y="8" width="2" height="1"/>
+<rect x="91" y="8" width="1" height="1"/>
+<rect x="100" y="8" width="1" height="1"/>
+<rect x="107" y="8" width="1" height="1"/>
+<rect x="111" y="8" width="2" height="1"/>
+<rect x="4" y="9" width="12" height="1"/>
+<rect x="41" y="9" width="1" height="1"/>
+<rect x="54" y="9" width="1" height="1"/>
+<rect x="59" y="9" width="15" height="1"/>
+<rect x="79" y="9" width="6" height="1"/>
+<rect x="87" y="9" width="2" height="1"/>
+<rect x="91" y="9" width="2" height="1"/>
+<rect x="100" y="9" width="1" height="1"/>
+<rect x="106" y="9" width="2" height="1"/>
+<rect x="111" y="9" width="1" height="1"/>
+<rect x="4" y="10" width="2" height="1"/>
+<rect x="9" y="10" width="2" height="1"/>
+<rect x="15" y="10" width="1" height="1"/>
+<rect x="23" y="10" width="5" height="1"/>
+<rect x="30" y="10" width="5" height="1"/>
+<rect x="41" y="10" width="1" height="1"/>
+<rect x="54" y="10" width="1" height="1"/>
+<rect x="64" y="10" width="5" height="1"/>
+<rect x="73" y="10" width="1" height="1"/>
+<rect x="79" y="10" width="6" height="1"/>
+<rect x="87" y="10" width="2" height="1"/>
+<rect x="90" y="10" width="2" height="1"/>
+<rect x="100" y="10" width="1" height="1"/>
+<rect x="106" y="10" width="2" height="1"/>
+<rect x="111" y="10" width="1" height="1"/>
+<rect x="4" y="11" width="1" height="1"/>
+<rect x="9" y="11" width="2" height="1"/>
+<rect x="15" y="11" width="1" height="1"/>
+<rect x="23" y="11" width="2" height="1"/>
+<rect x="27" y="11" width="1" height="1"/>
+<rect x="30" y="11" width="1" height="1"/>
+<rect x="34" y="11" width="1" height="1"/>
+<rect x="41" y="11" width="1" height="1"/>
+<rect x="44" y="11" width="7" height="1"/>
+<rect x="54" y="11" width="1" height="1"/>
+<rect x="64" y="11" width="5" height="1"/>
+<rect x="79" y="11" width="2" height="1"/>
+<rect x="84" y="11" width="1" height="1"/>
+<rect x="87" y="11" width="2" height="1"/>
+<rect x="90" y="11" width="2" height="1"/>
+<rect x="100" y="11" width="1" height="1"/>
+<rect x="106" y="11" width="2" height="1"/>
+<rect x="111" y="11" width="1" height="1"/>
+<rect x="4" y="12" width="12" height="1"/>
+<rect x="23" y="12" width="2" height="1"/>
+<rect x="27" y="12" width="1" height="1"/>
+<rect x="30" y="12" width="1" height="1"/>
+<rect x="34" y="12" width="1" height="1"/>
+<rect x="41" y="12" width="1" height="1"/>
+<rect x="44" y="12" width="2" height="1"/>
+<rect x="50" y="12" width="1" height="1"/>
+<rect x="54" y="12" width="1" height="1"/>
+<rect x="63" y="12" width="2" height="1"/>
+<rect x="66" y="12" width="4" height="1"/>
+<rect x="79" y="12" width="2" height="1"/>
+<rect x="84" y="12" width="1" height="1"/>
+<rect x="88" y="12" width="3" height="1"/>
+<rect x="100" y="12" width="1" height="1"/>
+<rect x="106" y="12" width="1" height="1"/>
+<rect x="111" y="12" width="1" height="1"/>
+<rect x="9" y="13" width="2" height="1"/>
+<rect x="23" y="13" width="2" height="1"/>
+<rect x="27" y="13" width="1" height="1"/>
+<rect x="30" y="13" width="1" height="1"/>
+<rect x="34" y="13" width="1" height="1"/>
+<rect x="41" y="13" width="1" height="1"/>
+<rect x="44" y="13" width="2" height="1"/>
+<rect x="50" y="13" width="1" height="1"/>
+<rect x="54" y="13" width="1" height="1"/>
+<rect x="62" y="13" width="2" height="1"/>
+<rect x="66" y="13" width="2" height="1"/>
+<rect x="69" y="13" width="2" height="1"/>
+<rect x="79" y="13" width="2" height="1"/>
+<rect x="84" y="13" width="1" height="1"/>
+<rect x="88" y="13" width="2" height="1"/>
+<rect x="100" y="13" width="4" height="1"/>
+<rect x="106" y="13" width="1" height="1"/>
+<rect x="111" y="13" width="1" height="1"/>
+<rect x="9" y="14" width="2" height="1"/>
+<rect x="17" y="14" width="1" height="1"/>
+<rect x="23" y="14" width="5" height="1"/>
+<rect x="30" y="14" width="1" height="1"/>
+<rect x="34" y="14" width="1" height="1"/>
+<rect x="41" y="14" width="1" height="1"/>
+<rect x="44" y="14" width="7" height="1"/>
+<rect x="54" y="14" width="1" height="1"/>
+<rect x="61" y="14" width="3" height="1"/>
+<rect x="66" y="14" width="2" height="1"/>
+<rect x="70" y="14" width="2" height="1"/>
+<rect x="79" y="14" width="2" height="1"/>
+<rect x="84" y="14" width="1" height="1"/>
+<rect x="88" y="14" width="2" height="1"/>
+<rect x="97" y="14" width="6" height="1"/>
+<rect x="105" y="14" width="2" height="1"/>
+<rect x="111" y="14" width="1" height="1"/>
+<rect x="2" y="15" width="16" height="1"/>
+<rect x="23" y="15" width="2" height="1"/>
+<rect x="27" y="15" width="1" height="1"/>
+<rect x="30" y="15" width="1" height="1"/>
+<rect x="32" y="15" width="3" height="1"/>
+<rect x="41" y="15" width="1" height="1"/>
+<rect x="45" y="15" width="6" height="1"/>
+<rect x="54" y="15" width="1" height="1"/>
+<rect x="60" y="15" width="2" height="1"/>
+<rect x="66" y="15" width="2" height="1"/>
+<rect x="71" y="15" width="4" height="1"/>
+<rect x="79" y="15" width="1" height="1"/>
+<rect x="82" y="15" width="3" height="1"/>
+<rect x="87" y="15" width="4" height="1"/>
+<rect x="93" y="15" width="1" height="1"/>
+<rect x="97" y="15" width="2" height="1"/>
+<rect x="104" y="15" width="2" height="1"/>
+<rect x="111" y="15" width="1" height="1"/>
+<rect x="9" y="16" width="2" height="1"/>
+<rect x="23" y="16" width="1" height="1"/>
+<rect x="30" y="16" width="1" height="1"/>
+<rect x="41" y="16" width="1" height="1"/>
+<rect x="54" y="16" width="1" height="1"/>
+<rect x="59" y="16" width="2" height="1"/>
+<rect x="66" y="16" width="2" height="1"/>
+<rect x="72" y="16" width="3" height="1"/>
+<rect x="78" y="16" width="2" height="1"/>
+<rect x="82" y="16" width="2" height="1"/>
+<rect x="86" y="16" width="2" height="1"/>
+<rect x="90" y="16" width="4" height="1"/>
+<rect x="103" y="16" width="2" height="1"/>
+<rect x="110" y="16" width="2" height="1"/>
+<rect x="9" y="17" width="2" height="1"/>
+<rect x="30" y="17" width="1" height="1"/>
+<rect x="41" y="17" width="1" height="1"/>
+<rect x="52" y="17" width="3" height="1"/>
+<rect x="66" y="17" width="2" height="1"/>
+<rect x="78" y="17" width="2" height="1"/>
+<rect x="84" y="17" width="3" height="1"/>
+<rect x="90" y="17" width="4" height="1"/>
+<rect x="102" y="17" width="3" height="1"/>
+<rect x="108" y="17" width="3" height="1"/>
+<rect x="9" y="18" width="2" height="1"/>
+<rect x="30" y="18" width="1" height="1"/>
+<rect x="52" y="18" width="1" height="1"/>
+<rect x="66" y="18" width="1" height="1"/>
+<rect x="84" y="18" width="1" height="1"/>
+<rect x="92" y="18" width="1" height="1"/>
+<rect x="103" y="18" width="1" height="1"/></g><g class="hero-line hero-line-2"><rect x="28" y="24" width="2" height="1"/>
+<rect x="82" y="24" width="1" height="1"/>
+<rect x="104" y="24" width="1" height="1"/>
+<rect x="3" y="25" width="14" height="1"/>
+<rect x="28" y="25" width="2" height="1"/>
+<rect x="44" y="25" width="1" height="1"/>
+<rect x="46" y="25" width="8" height="1"/>
+<rect x="61" y="25" width="13" height="1"/>
+<rect x="81" y="25" width="2" height="1"/>
+<rect x="104" y="25" width="1" height="1"/>
+<rect x="3" y="26" width="14" height="1"/>
+<rect x="28" y="26" width="2" height="1"/>
+<rect x="43" y="26" width="2" height="1"/>
+<rect x="46" y="26" width="8" height="1"/>
+<rect x="66" y="26" width="2" height="1"/>
+<rect x="79" y="26" width="14" height="1"/>
+<rect x="104" y="26" width="1" height="1"/>
+<rect x="3" y="27" width="1" height="1"/>
+<rect x="16" y="27" width="1" height="1"/>
+<rect x="21" y="27" width="16" height="1"/>
+<rect x="43" y="27" width="1" height="1"/>
+<rect x="48" y="27" width="1" height="1"/>
+<rect x="53" y="27" width="1" height="1"/>
+<rect x="59" y="27" width="16" height="1"/>
+<rect x="79" y="27" width="7" height="1"/>
+<rect x="87" y="27" width="2" height="1"/>
+<rect x="91" y="27" width="2" height="1"/>
+<rect x="104" y="27" width="1" height="1"/>
+<rect x="3" y="28" width="1" height="1"/>
+<rect x="6" y="28" width="8" height="1"/>
+<rect x="16" y="28" width="1" height="1"/>
+<rect x="28" y="28" width="2" height="1"/>
+<rect x="42" y="28" width="2" height="1"/>
+<rect x="48" y="28" width="1" height="1"/>
+<rect x="52" y="28" width="2" height="1"/>
+<rect x="59" y="28" width="2" height="1"/>
+<rect x="66" y="28" width="2" height="1"/>
+<rect x="73" y="28" width="2" height="1"/>
+<rect x="80" y="28" width="2" height="1"/>
+<rect x="84" y="28" width="2" height="1"/>
+<rect x="88" y="28" width="1" height="1"/>
+<rect x="91" y="28" width="1" height="1"/>
+<rect x="98" y="28" width="14" height="1"/>
+<rect x="3" y="29" width="1" height="1"/>
+<rect x="6" y="29" width="9" height="1"/>
+<rect x="16" y="29" width="1" height="1"/>
+<rect x="28" y="29" width="2" height="1"/>
+<rect x="42" y="29" width="2" height="1"/>
+<rect x="48" y="29" width="1" height="1"/>
+<rect x="52" y="29" width="2" height="1"/>
+<rect x="59" y="29" width="2" height="1"/>
+<rect x="62" y="29" width="3" height="1"/>
+<rect x="66" y="29" width="2" height="1"/>
+<rect x="69" y="29" width="3" height="1"/>
+<rect x="73" y="29" width="2" height="1"/>
+<rect x="80" y="29" width="2" height="1"/>
+<rect x="84" y="29" width="1" height="1"/>
+<rect x="88" y="29" width="4" height="1"/>
+<rect x="98" y="29" width="14" height="1"/>
+<rect x="3" y="30" width="1" height="1"/>
+<rect x="16" y="30" width="1" height="1"/>
+<rect x="28" y="30" width="2" height="1"/>
+<rect x="41" y="30" width="3" height="1"/>
+<rect x="48" y="30" width="1" height="1"/>
+<rect x="52" y="30" width="2" height="1"/>
+<rect x="66" y="30" width="2" height="1"/>
+<rect x="81" y="30" width="4" height="1"/>
+<rect x="89" y="30" width="2" height="1"/>
+<rect x="104" y="30" width="1" height="1"/>
+<rect x="111" y="30" width="1" height="1"/>
+<rect x="3" y="31" width="1" height="1"/>
+<rect x="16" y="31" width="1" height="1"/>
+<rect x="23" y="31" width="12" height="1"/>
+<rect x="41" y="31" width="3" height="1"/>
+<rect x="48" y="31" width="1" height="1"/>
+<rect x="52" y="31" width="4" height="1"/>
+<rect x="62" y="31" width="3" height="1"/>
+<rect x="66" y="31" width="2" height="1"/>
+<rect x="69" y="31" width="3" height="1"/>
+<rect x="82" y="31" width="4" height="1"/>
+<rect x="88" y="31" width="4" height="1"/>
+<rect x="103" y="31" width="2" height="1"/>
+<rect x="111" y="31" width="1" height="1"/>
+<rect x="3" y="32" width="1" height="1"/>
+<rect x="7" y="32" width="6" height="1"/>
+<rect x="16" y="32" width="1" height="1"/>
+<rect x="23" y="32" width="1" height="1"/>
+<rect x="34" y="32" width="1" height="1"/>
+<rect x="40" y="32" width="4" height="1"/>
+<rect x="48" y="32" width="1" height="1"/>
+<rect x="54" y="32" width="2" height="1"/>
+<rect x="80" y="32" width="3" height="1"/>
+<rect x="85" y="32" width="4" height="1"/>
+<rect x="91" y="32" width="3" height="1"/>
+<rect x="103" y="32" width="2" height="1"/>
+<rect x="110" y="32" width="2" height="1"/>
+<rect x="3" y="33" width="1" height="1"/>
+<rect x="7" y="33" width="1" height="1"/>
+<rect x="12" y="33" width="1" height="1"/>
+<rect x="16" y="33" width="1" height="1"/>
+<rect x="42" y="33" width="2" height="1"/>
+<rect x="47" y="33" width="2" height="1"/>
+<rect x="54" y="33" width="2" height="1"/>
+<rect x="59" y="33" width="16" height="1"/>
+<rect x="79" y="33" width="2" height="1"/>
+<rect x="84" y="33" width="2" height="1"/>
+<rect x="103" y="33" width="2" height="1"/>
+<rect x="110" y="33" width="2" height="1"/>
+<rect x="3" y="34" width="1" height="1"/>
+<rect x="7" y="34" width="1" height="1"/>
+<rect x="12" y="34" width="1" height="1"/>
+<rect x="16" y="34" width="1" height="1"/>
+<rect x="28" y="34" width="2" height="1"/>
+<rect x="42" y="34" width="2" height="1"/>
+<rect x="47" y="34" width="2" height="1"/>
+<rect x="54" y="34" width="2" height="1"/>
+<rect x="66" y="34" width="2" height="1"/>
+<rect x="79" y="34" width="13" height="1"/>
+<rect x="103" y="34" width="1" height="1"/>
+<rect x="110" y="34" width="2" height="1"/>
+<rect x="3" y="35" width="1" height="1"/>
+<rect x="7" y="35" width="1" height="1"/>
+<rect x="12" y="35" width="1" height="1"/>
+<rect x="16" y="35" width="1" height="1"/>
+<rect x="23" y="35" width="1" height="1"/>
+<rect x="25" y="35" width="2" height="1"/>
+<rect x="29" y="35" width="2" height="1"/>
+<rect x="34" y="35" width="1" height="1"/>
+<rect x="42" y="35" width="2" height="1"/>
+<rect x="47" y="35" width="1" height="1"/>
+<rect x="54" y="35" width="2" height="1"/>
+<rect x="61" y="35" width="13" height="1"/>
+<rect x="80" y="35" width="12" height="1"/>
+<rect x="102" y="35" width="2" height="1"/>
+<rect x="110" y="35" width="2" height="1"/>
+<rect x="3" y="36" width="1" height="1"/>
+<rect x="7" y="36" width="6" height="1"/>
+<rect x="16" y="36" width="1" height="1"/>
+<rect x="22" y="36" width="2" height="1"/>
+<rect x="25" y="36" width="2" height="1"/>
+<rect x="29" y="36" width="2" height="1"/>
+<rect x="34" y="36" width="2" height="1"/>
+<rect x="42" y="36" width="2" height="1"/>
+<rect x="46" y="36" width="2" height="1"/>
+<rect x="54" y="36" width="1" height="1"/>
+<rect x="60" y="36" width="14" height="1"/>
+<rect x="84" y="36" width="1" height="1"/>
+<rect x="90" y="36" width="2" height="1"/>
+<rect x="101" y="36" width="2" height="1"/>
+<rect x="110" y="36" width="2" height="1"/>
+<rect x="3" y="37" width="1" height="1"/>
+<rect x="16" y="37" width="1" height="1"/>
+<rect x="22" y="37" width="1" height="1"/>
+<rect x="25" y="37" width="2" height="1"/>
+<rect x="32" y="37" width="1" height="1"/>
+<rect x="35" y="37" width="2" height="1"/>
+<rect x="42" y="37" width="2" height="1"/>
+<rect x="46" y="37" width="2" height="1"/>
+<rect x="54" y="37" width="1" height="1"/>
+<rect x="60" y="37" width="2" height="1"/>
+<rect x="64" y="37" width="2" height="1"/>
+<rect x="68" y="37" width="2" height="1"/>
+<rect x="72" y="37" width="2" height="1"/>
+<rect x="83" y="37" width="2" height="1"/>
+<rect x="90" y="37" width="2" height="1"/>
+<rect x="100" y="37" width="3" height="1"/>
+<rect x="110" y="37" width="2" height="1"/>
+<rect x="3" y="38" width="1" height="1"/>
+<rect x="16" y="38" width="1" height="1"/>
+<rect x="21" y="38" width="2" height="1"/>
+<rect x="25" y="38" width="2" height="1"/>
+<rect x="32" y="38" width="2" height="1"/>
+<rect x="42" y="38" width="2" height="1"/>
+<rect x="45" y="38" width="2" height="1"/>
+<rect x="53" y="38" width="2" height="1"/>
+<rect x="60" y="38" width="2" height="1"/>
+<rect x="64" y="38" width="2" height="1"/>
+<rect x="68" y="38" width="2" height="1"/>
+<rect x="72" y="38" width="2" height="1"/>
+<rect x="81" y="38" width="3" height="1"/>
+<rect x="90" y="38" width="2" height="1"/>
+<rect x="99" y="38" width="3" height="1"/>
+<rect x="109" y="38" width="3" height="1"/>
+<rect x="3" y="39" width="1" height="1"/>
+<rect x="14" y="39" width="3" height="1"/>
+<rect x="25" y="39" width="8" height="1"/>
+<rect x="42" y="39" width="2" height="1"/>
+<rect x="45" y="39" width="1" height="1"/>
+<rect x="51" y="39" width="4" height="1"/>
+<rect x="60" y="39" width="2" height="1"/>
+<rect x="64" y="39" width="2" height="1"/>
+<rect x="68" y="39" width="2" height="1"/>
+<rect x="71" y="39" width="3" height="1"/>
+<rect x="79" y="39" width="3" height="1"/>
+<rect x="87" y="39" width="4" height="1"/>
+<rect x="98" y="39" width="3" height="1"/>
+<rect x="107" y="39" width="4" height="1"/>
+<rect x="3" y="40" width="1" height="1"/>
+<rect x="14" y="40" width="2" height="1"/>
+<rect x="42" y="40" width="2" height="1"/>
+<rect x="52" y="40" width="1" height="1"/>
+<rect x="61" y="40" width="1" height="1"/>
+<rect x="71" y="40" width="2" height="1"/>
+<rect x="79" y="40" width="1" height="1"/>
+<rect x="88" y="40" width="2" height="1"/>
+<rect x="98" y="40" width="1" height="1"/></g></svg>`;
+const state = {
+  view: 'chat',
+  collapsed: false,
+  sessions: [],
+  sessionId: null,
+  sessionQuery: '',
+  sessionLimit: 30,
+  pinnedSessions: [],
+  sessionRenames: {},
+  /** 工作模式清单（/api/modes）与当前工作区记录（/api/workspace） */
+  modes: [],
+  defaultMode: 'standard',
+  newMode: 'standard',
+  models: [],
+  defaultModel: '',
+  roles: [],
+  mcpTools: [],
+  mcpSuggestions: [],
+  profileIds: [],
+  workspace: null,
+  // 对话是一条**节点流**：消息与工具卡按发生顺序排在同一个数组里。
+  // 不再用 messages + tools Map 两套结构 —— 那样工具卡只能排在所有消息之后，时间线是错的。
+  chat: { nodes: [], live: '', reasoning: '', approvals: [], questions: [], running: false, es: null, mode: 'standard', model: '', permission: 'workspace-write', reasoningEffort: undefined, task: null },
+  palette: null,
+  plugins: [],
+  pluginRoot: '',
+  pluginsRestartRequired: false,
+  agents: {},
+  agentsPath: '',
+  agentMode: 'standard',
+  agentBackends: [],
+  profiles: [],
+  catalog: [],
+  env: null,
+  profileIndex: 0,
+  graphs: [],
+  graph: null,
+  graphPath: '',
+  /** 任务图画布：选中的角色、连线起点 */
+  graphNodeId: null,
+  graphLinkFrom: null,
+  runs: [],
+  runId: null,
+  run: null,
+  runStream: null,
+  runStreamId: null,
+  runClosedId: null,
+  menu: null,
+  menuPanel: null,
+  desktopConfig: null,
+  desktopProfiles: null,
+  settingsError: null,
+  settingsLoading: false,
+};
+
+/* ---------------------------------- 工具 ---------------------------------- */
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key === 'html') node.innerHTML = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2).toLowerCase(), value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) if (child !== null && child !== undefined && child !== '') node.append(child);
+  return node;
+}
+
+function toast(message, isError) {
+  const node = $('#toast');
+  node.textContent = message;
+  node.className = 'toast show' + (isError ? ' err' : '');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { node.className = 'toast'; }, 3600);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    headers: { 'content-type': 'application/json' },
+    ...options,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `${response.status} ${response.statusText}`);
+  return data;
+}
+
+const renderMode = () => localStorage.getItem('renderMode') || 'markdown';
+const md = (node, text) => { node.innerHTML = window.MHRenderers.get(renderMode())(text || ''); return node; };
+const fmt = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : String(n ?? 0));
+
+/* -------------------------------- 工作模式 -------------------------------- */
+
+function modeOf(id) {
+  return state.modes.find((mode) => mode.id === id) || state.modes.find((mode) => mode.id === 'standard') || null;
+}
+const modeLabelOf = (id) => (modeOf(id) || {}).label || '标准模式';
+const modeBadgeOf = (id) => (modeOf(id) || {}).badge || '标准';
+function sessionMode() {
+  const session = state.sessions.find((item) => item.id === state.sessionId);
+  return state.chat.mode || session?.mode || state.defaultMode || 'standard';
+}
+function sessionModel() {
+  const session = state.sessions.find((item) => item.id === state.sessionId);
+  return state.chat.model || session?.model || state.defaultModel || '';
+}
+
+/* ---------------------------------- 路由 ---------------------------------- */
+
+const VIEW_PATH = { chat: '/', graph: '/graph', runs: '/runs', editor: '/editor', settings: '/settings', plugins: '/plugins' };
+const VIEW_TITLE = { chat: '对话', graph: '任务图', runs: '运行视图', editor: 'Agent', settings: '设置', plugins: '插件' };
+
+function viewFromPath() {
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  if (path === '/graph' || path === '/graph.html') return 'graph';
+  if (path === '/runs' || path === '/runs.html') return 'runs';
+  if (path === '/editor') return 'editor';
+  if (path === '/settings') return 'settings';
+  if (path === '/plugins') return 'plugins';
+  return 'chat';
+}
+
+function go(view) {
+  state.view = view;
+  history.pushState({}, '', VIEW_PATH[view] ?? '/');
+  render();
+  if (view === 'plugins') void loadPlugins();
+}
+
+window.addEventListener('popstate', () => { state.view = viewFromPath(); render(); });
+
+/* ---------------------------------- 侧栏 ---------------------------------- */
+
+function renderSidebar() {
+  const box = $('#sidebar');
+  box.textContent = '';
+
+  // 桌面端：品牌在侧栏顶部（DSH 的 deepseek HARNESS 位置），点击 = 新对话
+  if (DESKTOP) {
+    const wordmark = window.adm && window.adm.assetUrl ? window.adm.assetUrl('wordmark.png') : '';
+    box.append(el('button', {
+      class: 'side-brand',
+      type: 'button',
+      title: '新建会话',
+      onclick: () => newSession(),
+    },
+      wordmark
+        ? el('img', { class: 'side-wordmark', src: wordmark, alt: 'ChangZheng ADM', draggable: 'false' })
+        : el('div', { class: 'brand' }, 'ChangZheng ADM')));
+  } else {
+    box.append(
+      el('div', { class: 'sidebar-head' },
+        el('div', { class: 'brand' }, 'mini-harness', el('small', {}, 'M26')),
+        el('button', { class: 'icon-btn', title: '新建会话', onclick: () => newSession() }, '+')),
+    );
+  }
+
+  // 新会话：模式/模型/工作区都在输入框下面切换（DSH 的位置），侧栏只留入口
+  if (state.view === 'chat') {
+    box.append(el('div', { class: 'new-session-row' },
+      el('button', { class: 'new-session', onclick: () => newSession() }, '＋ 新会话')));
+  }
+
+  const nav = el('div', { class: 'nav' });
+  const counts = { chat: state.sessions.length, runs: state.runs.length, plugins: state.plugins.length };
+  const glyphs = { chat: '◍', runs: '▤', plugins: '⚙' };
+  for (const view of ['chat', 'runs', 'plugins']) {
+    nav.append(
+      el('div', {
+        class: 'nav-item', 'data-active': view === state.view ? '1' : '0', onclick: () => go(view),
+      }, el('span', { class: 'glyph' }, glyphs[view]), el('span', {}, VIEW_TITLE[view]),
+        el('span', { class: 'count' }, counts[view] ? String(counts[view]) : '')),
+    );
+  }
+  box.append(nav);
+
+  box.append(el('div', { class: 'sidebar-section' }, el('span', { class: 'label' }, listLabel())));
+  if (state.view === 'chat') {
+    const search = el('input', {
+      class: 'session-search',
+      placeholder: '搜索会话…',
+      value: state.sessionQuery,
+      oninput: (event) => { state.sessionQuery = event.target.value; renderList(box.querySelector('.sidebar-list')); },
+    });
+    box.append(search);
+  }
+  const list = el('div', { class: 'sidebar-list' });
+  renderList(list);
+  box.append(list);
+
+  box.append(
+    el('div', { class: 'sidebar-foot' },
+      el('div', { class: 'foot-row' },
+        el('button', { class: 'foot-link', 'data-active': state.view === 'settings' ? '1' : '0', onclick: () => go('settings') }, '⚙ 设置'),
+        el('span', { class: 'spacer' }),
+        el('span', {}, '渲染'),
+        el('select', {
+          onchange: (event) => {
+            localStorage.setItem('renderMode', event.target.value);
+            renderMain();
+          },
+        }, ...[['markdown', 'Markdown'], ['text', '纯文本']].map(([value, label]) =>
+          el('option', { value, selected: renderMode() === value ? '1' : null }, label))),
+      ),
+      el('div', { class: 'env-chip' },
+        state.workspace
+          ? `${state.workspace.title} · ${state.env ? state.env.env.shell.kind : '…'}`
+          : (state.env ? `${state.env.env.shell.kind} · ${state.env.env.packageManager ?? '无包管理器'}` : '探测中…')),
+    ),
+  );
+}
+
+function listLabel() {
+  return { chat: '会话', graph: '任务图', runs: '运行记录', editor: 'profile', settings: '设置', plugins: '插件' }[state.view] || '';
+}
+
+function sessionLabel(session) {
+  return state.sessionRenames[session.id]
+    || (session.title && session.title !== session.id ? session.title : '新会话');
+}
+
+async function saveSessionPrefs() {
+  try {
+    await api('/api/session-prefs', {
+      method: 'PUT',
+      body: { pinned: state.pinnedSessions, renames: state.sessionRenames },
+    });
+  } catch { /* 保留本地副本 */ }
+}
+
+function togglePinSession(id) {
+  const set = new Set(state.pinnedSessions);
+  if (set.has(id)) set.delete(id); else set.add(id);
+  state.pinnedSessions = [...set];
+  localStorage.setItem('mh.pinnedSessions', JSON.stringify(state.pinnedSessions));
+  void saveSessionPrefs();
+  render();
+}
+
+function renameSession(id) {
+  const current = state.sessionRenames[id] || '';
+  const next = typeof window.prompt === 'function' ? window.prompt('会话名称', current) : null;
+  if (next === null) return;
+  if (next.trim()) state.sessionRenames[id] = next.trim();
+  else delete state.sessionRenames[id];
+  localStorage.setItem('mh.sessionRenames', JSON.stringify(state.sessionRenames));
+  void saveSessionPrefs();
+  render();
+}
+
+async function deleteSession(id) {
+  if (typeof window.confirm === 'function' && !window.confirm('删除这个会话？')) return;
+  try {
+    await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    state.sessions = state.sessions.filter((session) => session.id !== id);
+    if (state.sessionId === id) state.sessionId = null;
+    state.pinnedSessions = state.pinnedSessions.filter((pinned) => pinned !== id);
+    delete state.sessionRenames[id];
+    void saveSessionPrefs();
+    render();
+    toast('会话已删除');
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+function renderList(box) {
+  const rows = [];
+  if (state.view === 'chat') {
+    const query = state.sessionQuery.trim().toLowerCase();
+    const pinned = new Set(state.pinnedSessions);
+    const sessions = state.sessions
+      .filter((session) => !query || `${sessionLabel(session)} ${session.id}`.toLowerCase().includes(query))
+      .sort((a, b) => (pinned.has(b.id) ? 1 : 0) - (pinned.has(a.id) ? 1 : 0));
+    const visible = sessions.slice(0, state.sessionLimit);
+    for (const session of visible) {
+      const label = sessionLabel(session);
+      rows.push(el('div', {
+        class: 'row-item row-session', 'data-active': session.id === state.sessionId ? '1' : '0',
+        onclick: () => openSession(session.id),
+      }, el('div', { class: 't' }, label),
+        el('div', { class: 's' }, `${modeBadgeOf(session.mode)} · ${session.id.slice(0, 14)}`),
+        el('div', { class: 'row-actions' },
+          el('button', { class: 'mini-btn', title: pinned.has(session.id) ? '取消置顶' : '置顶', onclick: (event) => { event.stopPropagation(); togglePinSession(session.id); } }, pinned.has(session.id) ? '★' : '☆'),
+          el('button', { class: 'mini-btn', title: '重命名', onclick: (event) => { event.stopPropagation(); renameSession(session.id); } }, '✎'),
+          el('button', { class: 'mini-btn', title: '删除', onclick: (event) => { event.stopPropagation(); deleteSession(session.id); } }, '×'))));
+    }
+    if (rows.length === 0) rows.push(el('div', { class: 'empty' }, query ? '没有匹配的会话' : '还没有会话'));
+    if (sessions.length > visible.length) {
+      rows.push(el('button', { class: 'ghost-btn session-more', onclick: () => { state.sessionLimit += 30; render(); } }, `加载更多（还有 ${sessions.length - visible.length}）`));
+    }
+  } else if (state.view === 'graph') {
+    for (const graph of state.graphs) {
+      rows.push(el('div', {
+        class: 'row-item', 'data-active': graph.path === state.graphPath ? '1' : '0',
+        onclick: () => loadGraph(graph.path),
+      }, el('div', { class: 't' }, graph.id), el('div', { class: 's' }, `${graph.nodes} 节点 · ${graph.brief || graph.path}`)));
+    }
+    if (rows.length === 0) rows.push(el('div', { class: 'empty' }, '右侧写目标，点「生成」'));
+  } else if (state.view === 'runs') {
+    for (const run of state.runs) {
+      rows.push(el('div', {
+        class: 'row-item', 'data-active': run.id === state.runId ? '1' : '0',
+        onclick: () => selectRun(run.id),
+      }, el('div', { class: 't' }, `${run.kind === 'baseline' ? '基线 · ' : ''}${run.brief || run.graphId}`),
+        el('div', { class: 's' }, `${run.status} · in ${fmt(run.ledger.inputTokens)} / out ${fmt(run.ledger.outputTokens)}`)));
+    }
+    if (rows.length === 0) rows.push(el('div', { class: 'empty' }, '去任务图点「运行」'));
+  } else if (state.view === 'editor') {
+    state.profiles.forEach((profile, index) => {
+      rows.push(el('div', {
+        class: 'row-item', 'data-active': index === state.profileIndex ? '1' : '0',
+        onclick: () => { state.profileIndex = index; render(); },
+      }, el('div', { class: 't' }, profile.name || profile.id), el('div', { class: 's' }, `${profile.role} · ${profile.tools.include.length} 个工具`)));
+    });
+  } else if (state.view === 'settings') {
+    // 设置页的分节锚点：像 DSH 一样把设置当成有目录的页面，而不是一张长表单
+    for (const [id, label, hint] of [
+      ['settings-general', '通用', '工作区 / 端口 / Node'],
+      ['settings-model', '模型', 'API Key / Base URL'],
+      ['settings-agent', 'Agent', 'profile / 沙箱'],
+      ['settings-update', '更新', '版本与更新源'],
+      ['settings-about', '关于', '版本与日志'],
+    ]) {
+      rows.push(el('div', {
+        class: 'row-item',
+        onclick: () => {
+          const target = document.getElementById(id);
+          if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        },
+      }, el('div', { class: 't' }, label), el('div', { class: 's' }, hint)));
+    }
+  } else {
+    rows.push(el('div', { class: 'empty' }, '设置项在中间面板'));
+  }
+  for (const row of rows) box.append(row);
+}
+
+/* ---------------------------------- 主区 ---------------------------------- */
+
+function render() {
+  renderSidebar();
+  renderMain();
+  renderApprovalPopup();
+}
+
+function renderMain() {
+  // 滚动锚定：重建 DOM 前记住位置，若读者原本就在底部才跟着到底。
+  // 对话在 .flow 里滚，面板（配置台/任务图/运行）在 .panel 里滚，两者都要保住位置。
+  const oldScroller = document.querySelector('.flow') || document.querySelector('.panel');
+  const prev = oldScroller
+    ? {
+        top: oldScroller.scrollTop ?? 0,
+        atBottom: (oldScroller.scrollHeight ?? 0) - (oldScroller.scrollTop ?? 0) - (oldScroller.clientHeight ?? 0) < 48,
+      }
+    : null;
+
+  const main = $('#main');
+  main.textContent = '';
+  main.setAttribute?.('data-hero', '0');
+  main.append(topbar());
+  if (state.view === 'chat') main.append(renderChat());
+  else if (state.view === 'graph') main.append(renderGraph());
+  else if (state.view === 'runs') main.append(renderRuns());
+  else if (state.view === 'editor') main.append(renderAgents());
+  else if (state.view === 'plugins') main.append(renderPlugins());
+  else main.append(renderAppSettings());
+
+  const scroller = document.querySelector('.flow') || document.querySelector('.panel');
+  if (scroller && prev) scroller.scrollTop = prev.atBottom ? scroller.scrollHeight : prev.top;
+  updateTitlebarTitle();
+}
+
+function topbar() {
+  const bar = el('div', { class: 'topbar' });
+  bar.append(el('span', { class: 'title' }, viewTitleText()));
+  bar.append(el('span', { class: 'spacer' }));
+
+  if (state.view === 'chat') {
+    const session = state.sessions.find((item) => item.id === state.sessionId);
+    bar.append(el('span', { class: 'chip', 'data-tone': 'accent', title: '工作模式' }, modeLabelOf(sessionMode())));
+    if (session) bar.append(el('span', { class: 'chip' }, session.id.slice(0, 16)));
+    bar.append(el('span', { class: 'chip', 'data-tone': state.chat.running ? 'accent' : null }, state.chat.running ? '执行中' : '空闲'));
+    if (session) bar.append(el('button', { class: 'ghost-btn', onclick: showSessionInfo }, '会话信息'));
+    bar.append(el('button', { class: 'ghost-btn', onclick: showContextInspector }, '上下文'));
+    if (session && sessionMode() === 'long-horizon') {
+      bar.append(el('button', { class: 'ghost-btn', onclick: () => go('runs') }, '运行视图'));
+    }
+  }
+
+  if (state.view === 'runs' && state.runId) {
+    bar.append(el('button', { class: 'ghost-btn', onclick: () => startBaseline(state.runId) }, '跑基线对照'));
+  }
+
+  if (state.view === 'editor') {
+    bar.append(el('button', { class: 'ghost-btn', onclick: saveAgents }, '保存 Agent'));
+  }
+
+  if (state.view === 'settings') {
+    bar.append(el('button', { class: 'ghost-btn', onclick: () => go('editor') }, 'Agent 配置'));
+  }
+
+  // 桌面端的侧栏开关在标题栏里；浏览器里仍放在顶栏
+  if (!DESKTOP) bar.append(el('button', { class: 'icon-btn', title: '收起/展开侧栏 (Ctrl+B)', onclick: toggleSidebar }, '☰'));
+  return bar;
+}
+
+function viewTitleText() {
+  if (state.view === 'chat') {
+    const session = state.sessions.find((item) => item.id === state.sessionId);
+    if (!session) return '对话';
+    // 服务端对空会话的标题就是 id；这一刻它就是"新对话"
+    return session.title && session.title !== session.id ? session.title : '新对话';
+  }
+  if (state.view === 'graph') return state.graph ? `任务图 · ${state.graph.id}` : '任务图';
+  if (state.view === 'runs') {
+    const run = state.runs.find((item) => item.id === state.runId);
+    return run ? `运行 · ${run.id}` : '运行视图';
+  }
+  return VIEW_TITLE[state.view] || '设置';
+}
+
+function toggleSidebar() {
+  state.collapsed = !state.collapsed;
+  $('#frame').dataset.sidebar = state.collapsed ? 'collapsed' : 'expanded';
+  applyViewport();
+}
+
+/** 窄屏：侧栏是抽屉，配一层遮罩；宽屏：遮罩永远不出现 */
+function applyViewport() {
+  const scrim = document.querySelector('#scrim');
+  if (!scrim) return;
+  const drawer = (window.innerWidth || 0) <= 900 && !state.collapsed;
+  scrim.className = drawer ? 'show' : '';
+}
+
+/* ---------------------------------- 对话 ---------------------------------- */
+
+function renderChat() {
+  const wrap = el('div', { style: 'flex:1; display:flex; flex-direction:column; min-height:0' });
+  if (sessionMode() === 'long-horizon') wrap.append(taskTrail());
+  const flow = el('div', { class: 'flow' });
+  const inner = el('div', { class: 'flow-inner', id: 'flow-inner' });
+  flow.append(inner);
+  wrap.append(flow, composer());
+  renderFlow(inner);
+  return wrap;
+}
+
+/** 聊天上方的"轨迹行"：长程任务的角色/任务入口都在这里，不再散落在侧栏 */
+function taskTrail() {
+  const task = state.chat.task;
+  const nodes = task?.graph?.nodes ?? [];
+  const mcpCount = nodes.reduce((sum, node) => sum + (node.mcpTools?.length ?? 0), 0);
+  const status = task?.status || (task ? 'planned' : 'idle');
+  const tone = status === 'completed' ? 'ok' : status === 'failed' ? 'err' : status === 'running' ? 'run' : null;
+  return el('div', { class: 'chat-trail', 'data-state': status },
+    el('span', { class: 'trail-tag' }, '长程任务'),
+    task
+      ? el('span', { class: 'badge trail-status', 'data-tone': tone }, status)
+      : el('span', { class: 'hint-line' }, '还没有任务'),
+    task
+      ? el('span', { class: 'trail-fact' }, `${nodes.length} 个角色 · ${mcpCount} MCP${task.runId ? ` · ${task.runId}` : ''}`)
+      : el('span', { class: 'trail-fact' }, '对系统 agent 说目标，它会用 task_plan 编排角色'),
+    el('span', { class: 'spacer' }),
+    el('button', {
+      class: 'ghost-btn', type: 'button', disabled: task ? null : '1', title: '打开角色工作流',
+      onclick: openTaskView,
+    }, '任务视图'),
+    el('button', {
+      class: 'ghost-btn', type: 'button', disabled: task ? null : '1', title: '打开第一个角色的配置',
+      onclick: openRoleConfig,
+    }, '角色配置'),
+    el('button', {
+      class: 'ghost-btn', type: 'button', title: '重新读取任务文件',
+      onclick: () => { void loadChatTask(); },
+    }, '刷新'));
+}
+
+async function loadChatTask() {
+  if (!state.sessionId || sessionMode() !== 'long-horizon') {
+    state.chat.task = null;
+    renderMain();
+    return;
+  }
+  try {
+    const data = await api(`/api/sessions/${state.sessionId}/task`);
+    state.chat.task = data.task ?? null;
+  } catch {
+    state.chat.task = null;
+  }
+  renderMain();
+}
+
+function openTaskView() {
+  const task = state.chat.task;
+  if (!task?.graph) return toast('系统 agent 还没有编排任务', true);
+  state.graph = task.graph;
+  state.graphPath = task.path;
+  state.graphNodeId = null;
+  go('graph');
+}
+
+function openRoleConfig() {
+  const task = state.chat.task;
+  if (!task?.graph?.nodes?.length) return toast('系统 agent 还没有编排角色', true);
+  state.graph = task.graph;
+  state.graphPath = task.path;
+  const node = task.graph.nodes[0];
+  state.graphNodeId = node.id;
+  go('graph');
+  openNodeHarness(node, state.graph, runForGraph(state.graph));
+}
+
+function emptyChat() {
+  return {
+    nodes: [], live: '', reasoning: '', approvals: [], questions: [], running: false, es: null,
+    mode: state.defaultMode || 'standard', model: state.defaultModel || '',
+    permission: 'workspace-write', reasoningEffort: undefined, task: null,
+  };
+}
+
+/** 把正在流式输出的文本收成正式节点：模型每段话都必须在时间线上留下位置 */
+function commitLive() {
+  const text = state.chat.live;
+  state.chat.live = '';
+  if (text.trim()) state.chat.nodes.push({ kind: 'message', role: 'assistant', content: text });
+}
+
+/** 思考默认收起：流式时只显示"思考中"，回合结束后作为一条可展开的卡片留在时间线 */
+function commitReasoning() {
+  const text = state.chat.reasoning;
+  state.chat.reasoning = '';
+  if (text.trim()) state.chat.nodes.push({ kind: 'thinking', text, open: false });
+}
+
+function findToolNode(callId) {
+  return state.chat.nodes.find((node) => node.kind === 'tool' && node.id === callId) || null;
+}
+
+/** 工具卡的小图标：不用图标库，靠字形区分"读/写/搜/跑/编排" */
+const TOOL_GLYPHS = {
+  read: '▤', write: '✎', edit: '✎', glob: '⌕', grep: '⌕', exports: '⇪',
+  shell: '⌘', pwsh: '⌘', bash: '⌘', todo: '☑', ptc: '{}',
+  task_plan: '◇', task_run: '▶', task_status: '◈',
+};
+const toolGlyph = (name) => TOOL_GLYPHS[name] || '⚙';
+
+/** 参数预览：能解析就压成一行 key:value，解析不了就原样截断 */
+function previewToolArgs(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  try {
+    const parsed = JSON.parse(text);
+    const parts = Object.entries(parsed).slice(0, 3).map(([key, value]) => {
+      const rendered = typeof value === 'string' ? value : JSON.stringify(value);
+      return `${key}: ${rendered.length > 44 ? `${rendered.slice(0, 44)}…` : rendered}`;
+    });
+    return parts.join(' · ');
+  } catch {
+    return text.length > 90 ? `${text.slice(0, 90)}…` : text;
+  }
+}
+
+function formatMs(ms) {
+  if (ms === undefined || ms === null) return '';
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+}
+
+const toolLines = (text) => String(text || '').split('\n').length;
+const toolChars = (text) => String(text || '').length;
+
+async function copyText(text) {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(String(text ?? ''));
+      toast('已复制');
+      return;
+    }
+  } catch { /* 落到下面的提示 */ }
+  toast('当前环境不支持剪贴板', true);
+}
+
+/** 「放大」= 右栏全高详情：工具输出很长时，对话里不展开也可以完整读 */
+function openToolDetail(call) {
+  const content = call.output || '执行中…';
+  const meta = `${call.state === 'error' ? '失败' : call.state === 'ok' ? '完成' : '执行中'} · ${toolLines(content)} 行 · ${toolChars(content)} 字符`;
+  openRight(
+    `工具输出 · ${call.name}`,
+    el('div', { class: 'tool-detail' },
+      el('div', { class: 'tool-detail-bar' },
+        el('span', { class: 'hint-line' }, meta),
+        el('span', { class: 'spacer' }),
+        el('button', { class: 'ghost-btn', onclick: () => copyText(content) }, '复制')),
+      el('pre', { class: 'mono tool-detail-body' }, content)),
+  );
+}
+
+/** 同一个 callId 只允许一个工具卡：SSE 重连/重复事件不能产生两张 */
+function pushToolNode(call) {
+  const existing = findToolNode(call.id);
+  if (existing) {
+    if (call.name) existing.name = call.name;
+    if (call.arguments !== undefined) existing.arguments = call.arguments;
+    if (existing.startedAt === undefined) existing.startedAt = Date.now();
+    return existing;
+  }
+  const node = {
+    kind: 'tool', id: call.id, name: call.name, arguments: call.arguments || '',
+    // 工具调用默认收起：不点开只占一行，点了才看完整参数/输出
+    state: 'run', output: '', open: false, startedAt: Date.now(), ms: null,
+  };
+  state.chat.nodes.push(node);
+  return node;
+}
+
+/**
+ * 用投影出来的可见面重建时间线：assistant.toolCalls + 对应 tool 结果 → 一个工具卡。
+ * 长程任务的进度事件不在可见面里，但有 seq：按 seq 与消息合并排序，时间线才是对的。
+ */
+function applyHistory(data) {
+  state.chat.mode = data.mode || state.defaultMode || 'standard';
+  state.chat.model = data.model || state.chat.model || state.defaultModel;
+  if (data.settings) {
+    state.chat.permission = data.settings.permission || 'workspace-write';
+    state.chat.reasoningEffort = data.settings.reasoningEffort;
+  }
+  const results = new Map();
+  for (const message of data.messages || []) {
+    if (message.role === 'tool') results.set(message.toolCallId, message);
+  }
+
+  const entries = (data.messages || []).map((message) => ({ seq: message.seq ?? 0, message }));
+  for (const progress of data.progress || []) {
+    entries.push({ seq: progress.seq ?? 0, progress });
+  }
+  for (const thought of data.thoughts || []) {
+    entries.push({ seq: thought.seq ?? 0, thought });
+  }
+  entries.sort((a, b) => a.seq - b.seq);
+
+  const nodes = [];
+  const claimed = new Set();
+  for (const entry of entries) {
+    if (entry.progress) {
+      nodes.push({ kind: 'mode', ...entry.progress });
+      continue;
+    }
+    if (entry.thought) {
+      nodes.push({ kind: 'thinking', text: entry.thought.text, open: false });
+      continue;
+    }
+    const message = entry.message;
+    if (message.role === 'user') {
+      nodes.push({ kind: 'message', role: 'user', content: message.content });
+    } else if (message.role === 'assistant') {
+      if (message.content) nodes.push({ kind: 'message', role: 'assistant', content: message.content });
+      for (const call of message.toolCalls || []) {
+        claimed.add(call.id);
+        const result = results.get(call.id);
+        nodes.push({
+          kind: 'tool', id: call.id, name: call.name, arguments: call.arguments,
+          state: result ? (result.isError ? 'error' : 'ok') : 'run',
+          output: result ? result.content : '',
+          // 工具默认收起；失败才自动打开，点标题可以展开任何一条
+          open: Boolean(result?.isError),
+          startedAt: undefined,
+          ms: null,
+        });
+      }
+    }
+  }
+  // 兜底：有结果却没有对应调用的（被压缩掉的旧步骤），也要让结果可见
+  for (const [callId, message] of results) {
+    if (claimed.has(callId)) continue;
+    nodes.push({
+      kind: 'tool', id: callId, name: 'tool', arguments: '',
+      state: message.isError ? 'error' : 'ok', output: message.content,
+      open: Boolean(message.isError),
+      startedAt: undefined, ms: null,
+    });
+  }
+
+  state.chat.nodes = nodes;
+  state.chat.live = '';
+  state.chat.reasoning = '';
+  state.chat.running = Boolean(data.running);
+}
+
+/** 新对话主视觉：DSH 的"探索未至之境"位置，换成点阵艺术字（点它就开始新对话） */
+function heroNode() {
+  const hero = el('button', {
+    class: 'hero-art',
+    type: 'button',
+    title: '开始新对话',
+    html: HERO_SVG,
+    onclick: () => newSession(),
+  });
+  hero.append(el('span', { class: 'hero-hint' }, '点击开始新对话 · Ctrl+N'));
+  return el('div', { class: 'hero-wrap' }, hero);
+}
+
+function renderFlow(inner) {
+  inner.textContent = '';
+  if (!state.sessionId) {
+    $('#main')?.setAttribute?.('data-hero', '1');
+    inner.append(heroNode());
+    return;
+  }
+  const chat = state.chat;
+  const showHero = chat.nodes.length === 0 && !chat.live && !chat.reasoning && chat.approvals.length === 0;
+  $('#main')?.setAttribute?.('data-hero', showHero ? '1' : '0');
+  if (showHero) {
+    inner.append(heroNode());
+  }
+  for (const node of chat.nodes) {
+    if (node.kind === 'tool') inner.append(toolNode(node));
+    else if (node.kind === 'thinking') inner.append(thinkingNode(node));
+    else if (node.kind === 'mode') inner.append(modeNode(node));
+    else inner.append(chatMessageNode(node));
+  }
+  if (chat.reasoning) {
+    inner.append(thinkingNode({ text: chat.reasoning, open: false, live: true }));
+  }
+  if (chat.live) {
+    inner.append(el('div', { class: 'node node-assistant' }, md(el('div', { class: 'md', id: 'live-md' }), chat.live)));
+  }
+  // 审批是弹窗（renderApprovalPopup），时间线里不重复一张卡
+}
+
+function chatMessageNode(message) {
+  if (message.role === 'user') {
+    return el('div', { class: 'node node-user' }, el('div', { class: 'bubble' }, message.content));
+  }
+  return el('div', { class: 'node node-assistant' }, md(el('div', { class: 'md' }), message.content));
+}
+
+/** 思考卡：默认收起；流式时显示"思考中"，结束后留一行可展开 */
+function thinkingNode(node) {
+  const open = node.open === true;
+  const text = node.text || '';
+  return el('div', { class: 'node node-thinking' },
+    el('div', { class: 'think', 'data-open': open ? '1' : '0', 'data-live': node.live ? '1' : null },
+      el('div', {
+        class: 'think-head',
+        role: 'button',
+        title: open ? '点击收起思考' : '点击展开思考',
+        onclick: () => { node.open = !open; renderMain(); },
+      },
+        el('span', { class: 'glyph' }, '◇'),
+        el('span', { class: 'label' }, node.live ? '思考中…' : '思考'),
+        el('span', { class: 'chars' }, `${toolChars(text)} 字`),
+        el('span', { class: 'chev', 'data-open': open ? '1' : '0' }, '⌄')),
+      el('div', { class: 'think-body' },
+        el('div', { class: 'think-body-inner' },
+          el('pre', {}, text || '…')))));
+}
+
+function toolNode(call) {
+  const open = call.open !== false;
+  const content = call.output || '';
+  const status = call.state === 'error' ? '失败' : call.state === 'ok' ? '完成' : '执行中';
+  return el('div', { class: 'node node-tool' },
+    el('div', {
+      class: 'tool',
+      'data-state': call.state || 'run',
+      'data-open': open ? '1' : '0',
+      'data-live': call.state === 'run' ? '1' : null,
+    },
+      el('div', {
+        class: 'tool-head',
+        role: 'button',
+        'aria-expanded': open ? 'true' : 'false',
+        title: open ? '点击收起' : '点击展开',
+        onclick: () => { call.open = !open; renderMain(); },
+      },
+        el('span', { class: 'glyph' }, toolGlyph(call.name)),
+        el('span', { class: 'name' }, call.name),
+        el('span', { class: 'args' }, previewToolArgs(call.arguments)),
+        el('span', { class: 'spacer' }),
+        call.ms !== null && call.ms !== undefined ? el('span', { class: 'dur' }, formatMs(call.ms)) : null,
+        el('span', { class: 'status' }, status),
+        el('span', { class: 'chev', 'data-open': open ? '1' : '0' }, '⌄')),
+      el('div', { class: 'tool-body' },
+        el('div', { class: 'tool-body-inner' },
+          el('div', { class: 'tool-bar' },
+            el('span', { class: 'count' }, `${toolLines(content)} 行 · ${fmt(toolChars(content))} 字符`),
+            el('span', { class: 'spacer' }),
+            el('button', {
+              class: 'tool-copy',
+              type: 'button',
+              title: '复制完整输出',
+              onclick: (event) => { event?.stopPropagation?.(); copyText(content); },
+            }, '复制'),
+            el('button', {
+              class: 'tool-zoom',
+              type: 'button',
+              title: '在右栏放大查看',
+              onclick: (event) => { event?.stopPropagation?.(); openToolDetail(call); },
+            }, '⤢ 放大')),
+          el('pre', {}, content || '执行中…')))));
+}
+
+/** 长程任务的阶段进度：一行一条，不冒充消息（它不在模型历史里） */
+function modeNode(progress) {
+  const glyphs = { align: '◎', plan: '◇', run: '▶', done: '✓', error: '✗' };
+  const glyph = glyphs[progress.phase] || '·';
+  return el('div', { class: 'node node-mode' },
+    el('div', { class: `mode-line mode-${progress.phase || 'run'}` },
+      el('span', { class: 'glyph' }, glyph),
+      el('span', { class: 'text' }, progress.text || '')));
+}
+
+function renderApprovalPopup() {
+  const root = $('#modal-root');
+  if (!root) return;
+  root.textContent = '';
+  if (state.chat.questions.length > 0) {
+    $('#frame')?.setAttribute?.('data-approval', '1');
+    root.append(questionDialog(state.chat.questions[0]));
+    return;
+  }
+  const list = state.chat.approvals;
+  if (list.length === 0) {
+    if (state.palette) {
+      $('#frame')?.setAttribute?.('data-approval', '1');
+      root.append(paletteDialog());
+      return;
+    }
+    $('#frame')?.removeAttribute?.('data-approval');
+    return;
+  }
+  $('#frame')?.setAttribute?.('data-approval', '1');
+  const approval = list[0];
+  const args = typeof approval.args === 'string'
+    ? approval.args
+    : approval.args ? JSON.stringify(approval.args, null, 2) : '';
+  root.append(el('div', { class: 'approval-layer' },
+    el('div', { class: 'approval-dialog' },
+      el('div', { class: 't' }, `⚠ 需要批准${list.length > 1 ? `（1/${list.length}）` : ''}`),
+      el('div', { class: 'hint' }, approval.displayReason || approval.tool || '工具请求执行'),
+      args ? el('pre', { class: 'approval-args' }, args) : null,
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn-ok', onclick: () => decide(approval.callId, true) }, '允许一次'),
+        el('button', { class: 'btn-no', onclick: () => decide(approval.callId, false) }, '拒绝')))));
+}
+
+/** DSH 式询问框：选项能点就点，也可以自己写一句；一次只问一个 */
+function questionDialog(question) {
+  const picked = question.picked ?? [];
+  const options = question.options ?? [];
+  const optionNodes = options.map((option, index) => {
+    if (question.multiSelect) {
+      return el('label', { class: 'question-option' },
+        el('input', {
+          type: 'checkbox',
+          checked: picked.includes(option.label) ? '1' : null,
+          onchange: () => {
+            const next = new Set(question.picked ?? []);
+            if (next.has(option.label)) next.delete(option.label);
+            else next.add(option.label);
+            question.picked = [...next];
+            render();
+          },
+        }),
+        el('span', {}, option.label),
+        option.description ? el('small', {}, option.description) : null);
+    }
+    return el('button', {
+      class: 'question-option',
+      type: 'button',
+      onclick: () => answerQuestion(question.questionId, { selected: [option.label] }),
+    }, el('span', {}, `${index + 1}. ${option.label}`), option.description ? el('small', {}, option.description) : null);
+  });
+
+  const input = el('input', {
+    id: 'question-custom',
+    class: 'question-input',
+    placeholder: options.length > 0 ? '也可以自己写一句（可选）' : '输入回答',
+    value: question.custom ?? '',
+    oninput: (event) => { question.custom = event.target.value; },
+    onkeydown: (event) => {
+      if (event.key === 'Enter') submitQuestion(question);
+    },
+  });
+  const submit = el('button', { class: 'btn-ok', type: 'button', onclick: () => submitQuestion(question) }, '提交');
+  const skip = el('button', { class: 'btn-no', type: 'button', onclick: () => answerQuestion(question.questionId, { skipped: true }) }, '跳过');
+
+  return el('div', { class: 'approval-layer' },
+    el('div', { class: 'approval-dialog question-dialog' },
+      el('div', { class: 't' }, `❓ ${question.header || '需要对齐'}`),
+      el('div', { class: 'question-title' }, question.question),
+      options.length > 0 ? el('div', { class: 'question-options' }, ...optionNodes) : null,
+      input,
+      el('div', { class: 'actions' }, skip, submit)));
+}
+
+function submitQuestion(question) {
+  const input = document.getElementById('question-custom');
+  const answer = input?.value?.trim();
+  const selected = question.multiSelect ? (question.picked ?? []) : undefined;
+  if (!answer && (!selected || selected.length === 0)) {
+    toast('选一个选项，或者写一句回答', true);
+    return;
+  }
+  const body = {};
+  if (answer) body.answer = answer;
+  if (selected?.length) body.selected = selected;
+  answerQuestion(question.questionId, body);
+}
+
+async function answerQuestion(questionId, body) {
+  state.chat.questions = state.chat.questions.filter((item) => item.questionId !== questionId);
+  render();
+  try {
+    await api(`/api/sessions/${state.sessionId}/question/${questionId}`, { method: 'POST', body });
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+/* ------------------------------ 命令面板（Ctrl+K） ------------------------------ */
+
+function openPalette() {
+  if (state.chat.questions.length > 0 || state.chat.approvals.length > 0) return;
+  state.palette = { query: '', index: 0 };
+  render();
+  setTimeout(() => document.getElementById('palette-input')?.focus?.(), 0);
+}
+
+function closePalette() {
+  state.palette = null;
+  render();
+}
+
+function paletteActions() {
+  const actions = [
+    { id: 'new', label: '新建会话', hint: 'Ctrl+N', run: () => newSession() },
+    { id: 'chat', label: '回到对话', hint: '对话', run: () => go('chat') },
+    { id: 'graph', label: '任务图', hint: '任务', run: () => go('graph') },
+    { id: 'runs', label: '运行记录', hint: '运行', run: () => go('runs') },
+    { id: 'agent', label: 'Agent 配置', hint: '标准 / PTC / 长程', run: () => go('editor') },
+    { id: 'plugins', label: '插件', hint: '开关 / 创建', run: () => go('plugins') },
+    { id: 'settings', label: '应用设置', hint: 'Ctrl+,', run: () => go('settings') },
+  ];
+  if (sessionMode() === 'long-horizon' && state.chat.task) {
+    actions.push(
+      { id: 'task', label: '长程任务视图', hint: '任务', run: openTaskView },
+      { id: 'agent', label: 'Agent 配置', hint: '标准 / PTC / 长程', run: () => go('editor') },
+    );
+  }
+  for (const session of state.sessions.slice(0, 10)) {
+    actions.push({
+      id: `session:${session.id}`,
+      label: `切换到会话：${sessionLabel(session)}`,
+      hint: session.mode ?? '会话',
+      run: () => openSession(session.id),
+    });
+  }
+  return actions;
+}
+
+function paletteDialog() {
+  const palette = state.palette;
+  const actions = paletteActions();
+  const query = palette.query.trim().toLowerCase();
+  const filtered = actions.filter((item) => !query || `${item.label} ${item.hint}`.toLowerCase().includes(query));
+  const index = Math.max(0, Math.min(palette.index, filtered.length - 1));
+  palette.index = index;
+
+  const input = el('input', {
+    id: 'palette-input',
+    class: 'palette-input',
+    placeholder: '搜索会话或动作…',
+    value: palette.query,
+    oninput: (event) => {
+      palette.query = event.target.value;
+      palette.index = 0;
+      render();
+      setTimeout(() => document.getElementById('palette-input')?.focus?.(), 0);
+    },
+    onkeydown: (event) => {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        palette.index = Math.min(index + 1, Math.max(filtered.length - 1, 0));
+        render();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        palette.index = Math.max(index - 1, 0);
+        render();
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        const item = filtered[index];
+        if (item) {
+          closePalette();
+          item.run();
+        }
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        closePalette();
+      }
+    },
+  });
+
+  return el('div', { class: 'approval-layer palette-layer', onclick: (event) => { if (event.target === event.currentTarget) closePalette(); } },
+    el('div', { class: 'palette-dialog' },
+      el('div', { class: 'palette-head' }, el('span', {}, '⌘ 快速切换'), el('span', { class: 'hint-line' }, 'Ctrl+K')),
+      input,
+      el('div', { class: 'palette-list' },
+        ...(filtered.length === 0
+          ? [el('div', { class: 'empty' }, '没有匹配的动作')]
+          : filtered.map((item, i) => el('button', {
+            class: 'palette-item',
+            type: 'button',
+            'data-active': i === index ? '1' : '0',
+            onmousemove: () => { palette.index = i; },
+            onclick: () => { closePalette(); item.run(); },
+          }, el('span', { class: 't' }, item.label), el('span', { class: 'hint-line' }, item.hint)))))));
+}
+
+function composer() {
+  const box = el('div', { class: 'composer' });
+  const textarea = el('textarea', {
+    placeholder: '欢迎回来，指挥员同志，让我们构建什么',
+    onkeydown: (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); send(); }
+    },
+  });
+  // 自动增高，但封顶后内部滚动 —— 否则输入框会一路把中栏顶上去
+  textarea.addEventListener('input', () => {
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(220, Math.max(64, textarea.scrollHeight || 64))}px`;
+  });
+  const sendBtn = el('button', { class: 'send-btn', onclick: send }, '发送');
+
+  const modeOptions = state.modes.length ? state.modes : [{ id: 'standard', label: '标准模式' }];
+  const modelOptions = [...new Set([sessionModel(), ...state.models].filter(Boolean))];
+  const modeSelect = el('select', {
+    title: '工作模式（切换会新建会话）',
+    onchange: (event) => switchMode(event.target.value),
+  }, ...modeOptions.map((mode) => el('option', { value: mode.id, selected: mode.id === sessionMode() ? '1' : null }, mode.label)));
+
+  const modelSelect = modelOptions.length > 0
+    ? el('select', {
+        title: '模型（切换会新建会话）',
+        onchange: (event) => switchModel(event.target.value),
+      }, ...modelOptions.map((model) => el('option', { value: model, selected: model === sessionModel() ? '1' : null }, model)))
+    : el('span', { class: 'hint-line' }, `模型 ${sessionModel() || '默认'}`);
+
+  const workspaceChip = el('button', {
+    class: 'composer-workspace',
+    type: 'button',
+    title: state.workspace ? `切换工作区（当前：${state.workspace.path}）` : '切换工作区',
+    onclick: switchWorkspace,
+  }, state.workspace ? state.workspace.title : '工作区');
+
+  const permissionSelect = el('select', {
+    title: 'Agent 权限（当前会话立即生效）',
+    onchange: (event) => switchPermission(event.target.value),
+  }, ...[
+    ['read-only', '只读'],
+    ['workspace-write', '工作区可写'],
+    ['danger-full-access', '完全访问'],
+  ].map(([value, label]) => el('option', { value, selected: state.chat.permission === value ? '1' : null }, label)));
+
+  const effortSelect = el('select', {
+    title: '推理强度（当前会话立即生效）',
+    onchange: (event) => switchReasoningEffort(event.target.value),
+  }, ...[
+    ['', '默认推理'],
+    ['low', '低'],
+    ['medium', '中'],
+    ['high', '高'],
+  ].map(([value, label]) => el('option', {
+    value,
+    selected: (state.chat.reasoningEffort ?? '') === value ? '1' : null,
+  }, label)));
+
+  box.append(el('div', { class: 'composer-inner' },
+    el('div', { class: 'composer-box' }, textarea,
+      el('div', { class: 'composer-bar' },
+        el('span', { class: 'spacer' }),
+        el('span', { class: 'hint-line' }, 'Ctrl+K 命令 · Ctrl+Enter 发送'),
+        sendBtn),
+      el('div', { class: 'composer-selectors composer-selectors-primary' },
+        el('label', { class: 'sel' }, el('span', {}, '模式'), modeSelect),
+        el('label', { class: 'sel' }, el('span', {}, '模型'), modelSelect),
+        el('label', { class: 'sel' }, el('span', {}, '工作区'), workspaceChip),
+        el('button', {
+          class: 'agent-badge',
+          type: 'button',
+          title: '打开 Agent 配置',
+          onclick: () => go('editor'),
+        }, `Agent · ${state.agents[sessionMode()]?.backend || 'llm'}`)),
+      el('div', { class: 'composer-selectors composer-selectors-secondary' },
+        el('label', { class: 'sel' }, el('span', {}, '权限'), permissionSelect),
+        el('label', { class: 'sel' }, el('span', {}, '推理'), effortSelect))),
+    el('div', { class: 'hint-line' }, state.chat.running ? '执行中…' : '')));
+  setTimeout(() => textarea.focus(), 0);
+  return box;
+}
+
+async function updateSessionSettings(body, note) {
+  if (!state.sessionId) return;
+  try {
+    const data = await api(`/api/sessions/${state.sessionId}/settings`, { method: 'POST', body });
+    state.chat.permission = data.settings?.permission || state.chat.permission;
+    state.chat.reasoningEffort = data.settings?.reasoningEffort ?? undefined;
+    render();
+    if (note) toast(note);
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+    render();
+  }
+}
+
+function switchPermission(permission) {
+  if (!permission || permission === state.chat.permission) return;
+  const labels = { 'read-only': '只读', 'workspace-write': '工作区可写', 'danger-full-access': '完全访问' };
+  void updateSessionSettings({ permission }, `权限：${labels[permission] ?? permission}`);
+}
+
+function switchReasoningEffort(value) {
+  const reasoningEffort = value || null;
+  if ((reasoningEffort ?? undefined) === state.chat.reasoningEffort) return;
+  void updateSessionSettings({ reasoningEffort }, reasoningEffort ? `推理强度：${value}` : '推理强度：默认');
+}
+
+/** 模式/模型是会话属性：切换=开一个新会话，避免半路换引擎把上下文弄乱 */
+async function startSession(options, note) {
+  try {
+    const { id } = await api('/api/sessions', { method: 'POST', body: options });
+    await loadSessions();
+    openSession(id);
+    go('chat');
+    if (note) toast(note);
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+function switchMode(mode) {
+  if (!mode || mode === sessionMode()) return;
+  void startSession({ mode, model: sessionModel() }, `已切换到${modeLabelOf(mode)}（新会话）`);
+}
+
+function switchModel(model) {
+  if (!model || model === sessionModel()) return;
+  void startSession({ mode: sessionMode(), model }, `已切换到模型 ${model}（新会话）`);
+}
+
+async function switchWorkspace() {
+  if (!window.adm || typeof window.adm.pickDirectory !== 'function' || typeof window.adm.saveConfig !== 'function') {
+    toast('工作区切换只在桌面端可用（浏览器里用 --workspace 启动）', true);
+    return;
+  }
+  try {
+    const config = await window.adm.getConfig();
+    const picked = await window.adm.pickDirectory();
+    if (!picked || picked === config.workspace) return;
+    toast('正在切换工作区并重启服务…');
+    await window.adm.saveConfig({ ...config, workspace: picked });
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+async function newSession(mode) {
+  const chosen = typeof mode === 'string' && mode ? mode : sessionMode();
+  try {
+    const { id } = await api('/api/sessions', {
+      method: 'POST',
+      body: { mode: chosen, model: sessionModel() || state.defaultModel },
+    });
+    await loadSessions();
+    openSession(id);
+    go('chat');
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+async function loadSessions() {
+  const { sessions } = await api('/api/sessions');
+  state.sessions = sessions;
+  renderSidebar();
+}
+
+function openSession(id) {
+  if (state.chat.es) state.chat.es.close();
+  state.sessionId = id;
+  state.chat = emptyChat();
+  const session = state.sessions.find((item) => item.id === id);
+  state.chat.mode = session?.mode || state.defaultMode;
+  state.chat.model = session?.model || state.defaultModel;
+  render();
+  connectSession(id);
+  void loadChatTask();
+}
+
+function connectSession(id) {
+  const es = new EventSource(`/api/sessions/${id}/stream`);
+  state.chat.es = es;
+
+  es.addEventListener('history', (event) => {
+    applyHistory(JSON.parse(event.data));
+    renderMain();
+    if (sessionMode() === 'long-horizon') void loadChatTask();
+  });
+
+  // assistant/message 是"这一步的文本已经定稿"的唯一信号。
+  // 只靠 text 增量的话，收尾时 status=false 一清空，最终回答就消失了。
+  es.addEventListener('event', (event) => {
+    const payload = JSON.parse(event.data);
+    if (payload.type === 'mode/progress') {
+      // 编排工具在会话里追加进度事件：按 seq 去重后插进时间线
+      if (!state.chat.nodes.some((node) => node.kind === 'mode' && node.seq === payload.seq)) {
+        state.chat.nodes.push({ kind: 'mode', seq: payload.seq, ...payload.data });
+      }
+      renderMain();
+      return;
+    }
+    if (payload.type === 'mode/graph' || payload.type === 'mode/run') {
+      void loadChatTask();
+      return;
+    }
+    if (payload.type !== 'assistant/message') return;
+    const message = payload.data?.message ?? {};
+    if (!message.content) return;
+    commitReasoning();
+    state.chat.live = '';
+    state.chat.nodes.push({ kind: 'message', role: 'assistant', content: message.content });
+    renderMain();
+  });
+
+  es.addEventListener('text', (event) => {
+    const flow = document.querySelector('.flow');
+    const atBottom = flow ? (flow.scrollHeight ?? 0) - (flow.scrollTop ?? 0) - (flow.clientHeight ?? 0) < 48 : true;
+    state.chat.live += JSON.parse(event.data).delta;
+    const live = document.getElementById('live-md');
+    if (live) {
+      md(live, state.chat.live);
+      if (atBottom && flow) flow.scrollTop = flow.scrollHeight;
+    } else renderMain();
+  });
+
+  es.addEventListener('reasoning', (event) => {
+    state.chat.reasoning += JSON.parse(event.data).delta;
+    renderMain();
+  });
+
+  es.addEventListener('tool-start', (event) => {
+    commitLive();
+    commitReasoning();
+    pushToolNode(JSON.parse(event.data).call);
+    renderMain();
+  });
+
+  es.addEventListener('tool-result', (event) => {
+    const { result } = JSON.parse(event.data);
+    const call = findToolNode(result.callId) ?? pushToolNode({ id: result.callId, name: result.name, arguments: '' });
+    call.state = result.isError ? 'error' : 'ok';
+    call.output = result.content;
+    call.ms = call.startedAt === undefined ? null : Math.max(0, Date.now() - call.startedAt);
+    // 工具默认收起（点标题展开）；失败才自动打开
+    call.open = Boolean(result.isError);
+    renderMain();
+  });
+
+  es.addEventListener('approval', (event) => {
+    const approval = JSON.parse(event.data);
+    // 每个 callId 一个槽位：并行两个需审批的调用不能互相覆盖；弹窗一次显示一个
+    state.chat.approvals = state.chat.approvals.filter((item) => item.callId !== approval.callId);
+    state.chat.approvals.push(approval);
+    render();
+  });
+
+  // 长程任务阶段进度：只推进 UI，不写进模型历史
+  es.addEventListener('mode-event', (event) => {
+    const progress = JSON.parse(event.data);
+    state.chat.nodes.push({ kind: 'mode', ...progress });
+    renderMain();
+  });
+
+  es.addEventListener('approval-expired', (event) => {
+    const { callId } = JSON.parse(event.data);
+    state.chat.approvals = state.chat.approvals.filter((item) => item.callId !== callId);
+    render();
+  });
+
+  es.addEventListener('settings', (event) => {
+    const settings = JSON.parse(event.data);
+    if (settings.permission) state.chat.permission = settings.permission;
+    state.chat.reasoningEffort = settings.reasoningEffort ?? undefined;
+    render();
+  });
+
+  es.addEventListener('question', (event) => {
+    const question = JSON.parse(event.data);
+    state.chat.questions = state.chat.questions.filter((item) => item.questionId !== question.questionId);
+    state.chat.questions.push({ ...question, picked: [] });
+    render();
+  });
+
+  es.addEventListener('question-expired', (event) => {
+    const { questionId } = JSON.parse(event.data);
+    state.chat.questions = state.chat.questions.filter((item) => item.questionId !== questionId);
+    render();
+  });
+
+  es.addEventListener('status', (event) => {
+    const data = JSON.parse(event.data);
+    state.chat.running = Boolean(data.running);
+    // 一轮结束时把还没定稿的文本/思考收进时间线，而不是丢掉
+    if (!data.running) {
+      commitLive();
+      commitReasoning();
+    }
+    renderMain();
+    if (!data.running) {
+      loadSessions();
+      if (sessionMode() === 'long-horizon') void loadChatTask();
+    }
+  });
+}
+
+async function send() {
+  const textarea = document.querySelector('.composer textarea');
+  const text = (textarea?.value || '').trim();
+  if (!text) return;
+  // 还没有会话时，第一条消息顺手开一个新对话（艺术字页也能直接输入）
+  if (!state.sessionId) await newSession();
+  if (!state.sessionId) return;
+  const editor = document.querySelector('.composer textarea');
+  if (editor) editor.value = '';
+  state.chat.nodes.push({ kind: 'message', role: 'user', content: text });
+  renderMain();
+  await api(`/api/sessions/${state.sessionId}/message`, { method: 'POST', body: { text } });
+  loadSessions();
+}
+
+async function decide(callId, allow) {
+  // 先摘掉这一张卡：按钮点过一次就不该还能点第二次；下一张会立刻顶上
+  state.chat.approvals = state.chat.approvals.filter((item) => item.callId !== callId);
+  render();
+  try {
+    await api(`/api/sessions/${state.sessionId}/approval/${callId}`, {
+      method: 'POST', body: { decision: allow ? 'allow' : 'deny' },
+    });
+  } catch (error) {
+    // 409（已超时/已在别的标签页决定过）是正常竞态，不该静默失败
+    toast(error.message, true);
+  }
+}
+
+/* ---------------------------------- 运行 ---------------------------------- */
+
+const emptyLedger = () => ({ inputTokens: 0, outputTokens: 0, steps: 0, retries: 0 });
+
+async function loadRuns() {
+  const data = await api('/api/runs');
+  state.runs = data.runs;
+  if (!state.runId && state.runs[0]) state.runId = state.runs[0].id;
+}
+
+function selectRun(id) {
+  if (state.runId === id) return;
+  closeRunStream(null);
+  state.runId = id;
+  state.run = null;
+  state.runClosedId = null;
+  render();
+}
+
+function runTone(status) {
+  return status === 'completed' ? 'ok' : status === 'failed' ? 'err' : 'run';
+}
+
+function isFinalStatus(status) {
+  return status === 'completed' || status === 'failed';
+}
+
+function pendingNode(node) {
+  return { nodeId: node.id, title: node.title, profile: node.profile, status: 'pending', acceptance: [], ledger: emptyLedger() };
+}
+
+function runFromList(run) {
+  return {
+    id: run.id,
+    brief: run.brief,
+    status: run.status,
+    error: run.error,
+    graph: null,
+    nodes: run.nodes || [],
+    ledger: run.ledger || emptyLedger(),
+  };
+}
+
+function syncRunStream(run) {
+  if (!run) return;
+  if (state.runStreamId === run.id) return;
+  // 已经跑完并且已经断开过的运行不再重连：历史运行服务端发完快照就 end，
+  // EventSource 会自动重连，不挡住就是死循环
+  if (state.runClosedId === run.id) return;
+  openRunStream(run);
+}
+
+function closeRunStream(closedId) {
+  if (state.runStream) state.runStream.close();
+  state.runStream = null;
+  state.runStreamId = null;
+  if (closedId) state.runClosedId = closedId;
+}
+
+function openRunStream(run) {
+  closeRunStream(null);
+  state.run = runFromList(run);
+  state.runStreamId = run.id;
+  const es = new EventSource(`/api/runs/${run.id}/stream`);
+  state.runStream = es;
+
+  es.addEventListener('snapshot', (event) => {
+    const data = JSON.parse(event.data);
+    const graph = data.graph && Array.isArray(data.graph.nodes) && data.graph.nodes.length ? data.graph : null;
+    state.run = {
+      ...state.run,
+      id: data.id,
+      status: data.status,
+      graph,
+      brief: data.run?.brief ?? graph?.brief ?? state.run?.brief,
+      nodes: data.run?.nodes ?? (graph ? graph.nodes.map(pendingNode) : state.run?.nodes ?? []),
+      ledger: data.run?.ledger ?? state.run?.ledger ?? emptyLedger(),
+      error: data.error ?? data.run?.error,
+    };
+    // 中途连上（或刷新）：把快照里已经发生的事件重放一遍，否则节点会一直显示 pending
+    if (!data.run) {
+      for (const event of data.events || []) applyRunEvent(event);
+    }
+    renderMain();
+    if (isFinalStatus(data.status)) closeRunStream(run.id);
+  });
+
+  es.addEventListener('run-event', (event) => {
+    applyRunEvent(JSON.parse(event.data));
+    renderMain();
+  });
+
+  es.addEventListener('run-done', (event) => {
+    const finished = JSON.parse(event.data);
+    state.run = {
+      ...(state.run || {}),
+      id: finished.id,
+      status: finished.status,
+      brief: finished.brief,
+      nodes: finished.nodes || [],
+      ledger: finished.ledger || emptyLedger(),
+    };
+    renderMain();
+    closeRunStream(run.id);
+    void loadRuns().then(renderSidebar);
+  });
+
+  es.addEventListener('run-error', (event) => {
+    state.run = { ...(state.run || {}), status: 'failed', error: JSON.parse(event.data).message };
+    renderMain();
+    closeRunStream(run.id);
+  });
+}
+
+/** 增量更新：事件流只带变化，节点卡片要能"边跑边亮" */
+function applyRunEvent(event) {
+  const run = state.run;
+  if (!run) return;
+  const node = (run.nodes || []).find((item) => item.nodeId === event.nodeId);
+  switch (event.type) {
+    case 'run-start':
+      run.status = 'running';
+      break;
+    case 'node-start':
+      if (node) {
+        node.status = 'running';
+        node.live = '';
+      }
+      break;
+    case 'node-text':
+      if (node) node.live = (node.live || '') + event.delta;
+      break;
+    case 'node-tool':
+      if (node) node.tools = [...(node.tools || []), event.name];
+      break;
+    case 'acceptance':
+      if (node) node.acceptance = [{ passed: event.passed, summary: event.summary }];
+      break;
+    case 'retry':
+      if (node) node.ledger = { ...(node.ledger || emptyLedger()), retries: event.attempt };
+      break;
+    case 'node-end':
+      if (node) {
+        node.status = event.status;
+        node.ledger = event.ledger;
+      }
+      break;
+    case 'run-end':
+      run.status = event.status;
+      run.ledger = event.ledger;
+      break;
+    default:
+      break;
+  }
+}
+
+async function loadPlugins() {
+  try {
+    const data = await api('/api/plugins');
+    state.plugins = data.plugins || [];
+    state.pluginRoot = data.root || '';
+  } catch {
+    state.plugins = [];
+  }
+  render();
+}
+
+async function togglePlugin(plugin) {
+  if (plugin.required) {
+    toast('基础插件不能禁用', true);
+    return;
+  }
+  try {
+    const data = await api(`/api/plugins/${encodeURIComponent(plugin.id)}`, {
+      method: 'POST',
+      body: { enabled: !plugin.enabled },
+    });
+    plugin.enabled = Boolean(data.enabled);
+    state.pluginsRestartRequired = true;
+    render();
+    toast(`${plugin.title || plugin.id} 已${plugin.enabled ? '启用' : '禁用'}，重启服务后生效`);
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+async function restartService() {
+  if (DESKTOP && typeof window.adm?.restart === 'function') {
+    await window.adm.restart();
+    return;
+  }
+  toast('浏览器里请手动重启服务；桌面端才有重启按钮', true);
+}
+
+async function openPluginEditor(plugin) {
+  try {
+    const data = await api(`/api/plugins/${encodeURIComponent(plugin.id)}/entry`);
+    const content = el('textarea', { class: 'question-input plugin-code' }, data.content || '');
+    const body = el('div', { class: 'plugin-creator' },
+      el('div', { class: 'hint-line' }, `入口：${data.entry}；保存后重启服务生效。`),
+      content,
+      el('div', { class: 'form-row' },
+        el('button', { class: 'send-btn', type: 'button', onclick: async () => {
+          try {
+            await api(`/api/plugins/${encodeURIComponent(plugin.id)}/entry`, {
+              method: 'PUT',
+              body: { content: content.value },
+            });
+            closeRight();
+            toast(`${plugin.id} 入口已保存；重启后生效`);
+            await loadPlugins();
+          } catch (error) {
+            toast(error && error.message ? error.message : String(error), true);
+          }
+        } }, '保存入口')));
+    openRight(`编辑插件 · ${plugin.title || plugin.id}`, body);
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+function openPluginCreator() {
+  const id = el('input', { class: 'question-input', placeholder: 'my-plugin' });
+  const title = el('input', { class: 'question-input', placeholder: '我的插件' });
+  const description = el('textarea', { class: 'question-input', placeholder: '这个插件做什么' });
+  const kind = el('select', { class: 'question-input' },
+    el('option', { value: 'service' }, 'service（注册一个服务）'),
+    el('option', { value: 'tool' }, 'tool（注册一个工具）'),
+    el('option', { value: 'mode' }, 'mode（注册一个工作模式）'));
+  const body = el('div', { class: 'plugin-creator' },
+    el('div', { class: 'hint-line' }, '会创建 .harness/plugins/<id>/index.ts 和 README，并写入 .harness/plugins.json；重启后生效。'),
+    el('div', { class: 'form-row' }, id),
+    el('div', { class: 'form-row' }, title),
+    el('div', { class: 'form-row' }, kind),
+    el('div', { class: 'form-row' }, description),
+    el('div', { class: 'form-row' },
+      el('button', { class: 'send-btn', type: 'button', onclick: async () => {
+        try {
+          const data = await api('/api/plugins/create', {
+            method: 'POST',
+            body: { id: id.value.trim(), title: title.value.trim(), description: description.value.trim(), kind: kind.value },
+          });
+          closeRight();
+          toast(`插件 ${data.id} 已创建；重启后加载`);
+          await loadPlugins();
+        } catch (error) {
+          toast(error && error.message ? error.message : String(error), true);
+        }
+      } }, '创建插件')));
+  openRight('创建插件', body);
+}
+
+function renderPlugins() {
+  const wrap = el('div', { class: 'panel' });
+  const inner = el('div', { class: 'panel-inner settings-inner' });
+  wrap.append(inner);
+  const byId = new Map(state.plugins.map((plugin) => [plugin.id, plugin]));
+
+  inner.append(el('div', { class: 'settings-hero' },
+    el('h1', {}, '插件'),
+    el('p', {}, '照 DSH 的插件开关：启用/禁用会写工作区 .harness/plugins.json，重启服务后生效。'),
+    el('div', { class: 'settings-kv' },
+      el('span', {}, `内置清单：${state.pluginRoot || '—'}`),
+      el('button', { class: 'send-btn', type: 'button', onclick: openPluginCreator }, '＋ 创建插件'),
+      state.pluginsRestartRequired
+        ? el('span', { class: 'badge', 'data-tone': 'warn' }, '有改动，需重启')
+        : el('span', { class: 'hint-line' }, '当前配置已加载'))));
+
+  if (state.pluginsRestartRequired) {
+    inner.append(el('div', { class: 'plugin-restart' },
+      el('span', {}, '插件改动已写入工作区，重启后才能生效。'),
+      el('button', { class: 'send-btn', type: 'button', onclick: restartService }, '重启服务')));
+  }
+
+  const groups = [
+    { id: 'base', title: '基础', filter: (plugin) => !plugin.id.startsWith('mode-') },
+    { id: 'modes', title: '工作模式', filter: (plugin) => plugin.id.startsWith('mode-') },
+  ];
+  for (const group of groups) {
+    const items = state.plugins.filter(group.filter);
+    if (items.length === 0) continue;
+    inner.append(el('section', { class: 'settings-group' },
+      el('div', { class: 'settings-head' }, el('h2', {}, group.title), el('span', {}, `${items.length} 个`)),
+      el('div', { class: 'plugin-list' }, ...items.map((plugin) => {
+        const missing = (plugin.requires || []).filter((id) => byId.get(id)?.enabled === false);
+        return el('div', { class: 'plugin-row', 'data-on': plugin.enabled ? '1' : '0' },
+          el('div', { class: 'plugin-main' },
+            el('div', { class: 'plugin-title' },
+              el('span', {}, plugin.title || plugin.id),
+              el('span', { class: 'chip' }, plugin.id),
+              plugin.builtin ? el('span', { class: 'chip' }, '内置') : el('span', { class: 'chip' }, '工作区'),
+              plugin.required ? el('span', { class: 'chip', 'data-tone': 'accent' }, '基础') : null,
+              plugin.overridden ? el('span', { class: 'chip' }, '已覆盖') : null,
+              plugin.state === 'failed' ? el('span', { class: 'chip', 'data-tone': 'warn' }, '加载失败') : null,
+              plugin.state === 'loaded' ? el('span', { class: 'chip' }, '已加载') : null,
+              !plugin.builtin ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => openPluginEditor(plugin) }, '编辑') : null),
+            el('div', { class: 'hint-line' }, plugin.description || ''),
+            plugin.error ? el('div', { class: 'hint-line', 'data-tone': 'warn' }, `错误：${plugin.error}`) : null,
+            plugin.entry ? el('div', { class: 'hint-line plugin-entry' }, `入口：${plugin.entry}`) : null,
+            (plugin.requires || []).length > 0
+              ? el('div', { class: 'plugin-requires' }, '依赖：', ...plugin.requires.map((id) => el('span', { class: 'chip' }, id)))
+              : null,
+            missing.length > 0
+              ? el('div', { class: 'hint-line', 'data-tone': 'warn' }, `依赖未启用：${missing.join('、')}`)
+              : null),
+          el('button', {
+            class: 'plugin-switch',
+            type: 'button',
+            'data-on': plugin.enabled ? '1' : '0',
+            'data-locked': plugin.required ? '1' : '0',
+            disabled: plugin.required ? 'disabled' : null,
+            title: plugin.required ? '基础插件，不能禁用' : (plugin.enabled ? '点击禁用' : '点击启用'),
+            onclick: plugin.required ? null : () => togglePlugin(plugin),
+          },
+            el('span', { class: 'knob' }),
+            el('span', {}, plugin.required ? '基础' : (plugin.enabled ? '已启用' : '已禁用'))));
+      }))));
+  }
+
+  return wrap;
+}
+
+function renderRuns() {
+  const wrap = el('div', { class: 'panel' });
+  const inner = el('div', { class: 'panel-inner' });
+  wrap.append(inner);
+
+  const listed = state.runs.find((item) => item.id === state.runId);
+  const run = state.run && state.run.id === state.runId ? state.run : listed ? runFromList(listed) : null;
+  if (!run) {
+    inner.append(el('div', { class: 'empty' }, '还没有运行记录。去任务图点「运行」。'));
+    return wrap;
+  }
+  if (listed) syncRunStream(listed);
+
+  inner.append(el('div', { class: 'card' },
+    el('div', { class: 'card-head' }, el('h2', {}, run.brief || '（无 brief）'), el('span', { class: 'spacer' }),
+      run.status === 'running' ? el('span', { class: 'chip', 'data-tone': 'accent' }, '实时') : null,
+      el('span', { class: 'badge ' + runTone(run.status) }, run.status)),
+    el('div', { class: 'card-body' },
+      el('div', { class: 'form-row' },
+        statCard('输入 token', fmt(run.ledger.inputTokens)),
+        statCard('输出 token', fmt(run.ledger.outputTokens)),
+        statCard('步数', String(run.ledger.steps)),
+        statCard('重试', String(run.ledger.retries))),
+      run.error ? el('div', { class: 'hint-line', style: 'text-align:left;color:var(--mh-err)' }, run.error) : null)));
+
+  for (const node of run.nodes || []) {
+    const ledger = node.ledger || emptyLedger();
+    inner.append(el('div', { class: 'card' },
+      el('div', { class: 'card-head' },
+        el('h2', {}, `${node.nodeId} · ${node.title || ''}`),
+        el('span', { class: 'badge' }, node.profile || ''),
+        el('span', { class: 'spacer' }),
+        el('span', { class: 'badge ' + statusClass(node.status) }, node.status)),
+      el('div', { class: 'card-body' },
+        el('div', { class: 'node-meta' }, `in ${fmt(ledger.inputTokens)} / out ${fmt(ledger.outputTokens)} · steps ${ledger.steps} · retries ${ledger.retries}`),
+        node.error ? el('div', { class: 'hint-line', style: 'text-align:left;color:var(--mh-err)' }, node.error) : null,
+        node.live ? el('pre', { class: 'node-live' }, node.live) : null,
+        (node.tools || []).length ? el('div', { class: 'node-meta' }, `工具：${node.tools.join(' · ')}`) : null,
+        ...(node.acceptance || []).map((item) =>
+          el('pre', { class: 'mono', style: 'margin:0;max-height:160px;overflow:auto' }, `${item.passed ? '✓' : '✗'} ${item.summary}`)),
+        node.artifact
+          ? el('button', { class: 'ghost-btn', onclick: () => openRight(`产物 · ${node.nodeId}`, el('pre', { class: 'mono' }, node.artifact)) }, `查看产物（${node.artifact.length} 字）`)
+          : null)));
+  }
+  return wrap;
+}
+
+function statCard(label, value) {
+  return el('div', { class: 'field' }, el('label', {}, label), el('div', { style: 'font:600 16px var(--mh-mono)' }, value));
+}
+
+function statusClass(status) {
+  return status === 'passed' ? 'ok' : status === 'failed' ? 'err' : status === 'running' ? 'run' : status === 'blocked' ? 'warn' : '';
+}
+
+async function startBaseline(runId) {
+  try {
+    const { baselineId } = await api(`/api/runs/${runId}/baseline`, { method: 'POST' });
+    toast(`已启动基线 ${baselineId}`);
+    await loadRuns();
+    closeRunStream(null);
+    state.runId = baselineId;
+    state.run = null;
+    state.runClosedId = null;
+    render();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+/* ---------------------------------- 任务图 ---------------------------------- */
+
+async function loadGraphs() {
+  const data = await api('/api/graphs');
+  state.graphs = data.graphs;
+}
+
+async function loadGraph(path) {
+  const data = await api(`/api/graphs?path=${encodeURIComponent(path)}`);
+  state.graphPath = data.path;
+  state.graph = data.graph;
+  state.graphNodeId = null;
+  state.graphLinkFrom = null;
+  go('graph');
+}
+
+/* ------------------------------ 任务图：角色工作流画布 ------------------------------ */
+
+/** 画布几何：卡片绝对定位，连线用 div 旋转；不依赖 DOM 测量，测试里也能算出同样的布局 */
+const WF = { cardW: 236, cardH: 140, gapX: 84, gapY: 22, pad: 20 };
+
+const RUN_TONES = {
+  passed: 'ok', completed: 'ok', failed: 'err', blocked: 'warn',
+  running: 'run', pending: '', unverified: 'warn',
+};
+const runStatusTone = (status) => RUN_TONES[status] || '';
+
+function runForGraph(graph) {
+  if (!graph || !graph.id) return null;
+  return state.runs.find((run) => run.graphId === graph.id) || null;
+}
+
+function nodeRunOf(run, nodeId) {
+  return run ? (run.nodes || []).find((node) => node.nodeId === nodeId) || null : null;
+}
+
+function firstLine(text) {
+  const line = String(text || '').split('\n').map((item) => item.trim()).find(Boolean) || '';
+  return line.length > 44 ? `${line.slice(0, 44)}…` : line;
+}
+
+/** 依赖深度：最长路径分层，保证每条边的源都在目标左边 */
+function graphLayout(graph) {
+  const level = new Map(graph.nodes.map((node) => [node.id, 0]));
+  for (let round = 0; round < graph.nodes.length; round++) {
+    let changed = false;
+    for (const node of graph.nodes) {
+      for (const dep of node.dependsOn || []) {
+        if (!level.has(dep)) continue;
+        const next = Math.max(level.get(node.id), level.get(dep) + 1);
+        if (next !== level.get(node.id)) {
+          level.set(node.id, next);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+
+  const columns = new Map();
+  for (const node of graph.nodes) {
+    const depth = level.get(node.id) || 0;
+    if (!columns.has(depth)) columns.set(depth, []);
+    columns.get(depth).push(node);
+  }
+
+  const positions = new Map();
+  let maxRows = 1;
+  for (const [depth, nodes] of columns) {
+    maxRows = Math.max(maxRows, nodes.length);
+    nodes.forEach((node, index) => {
+      positions.set(node.id, {
+        x: WF.pad + depth * (WF.cardW + WF.gapX),
+        y: WF.pad + index * (WF.cardH + WF.gapY),
+      });
+    });
+  }
+
+  const maxDepth = Math.max(0, ...level.values());
+  const rows = Math.max(1, maxRows);
+  const width = WF.pad * 2 + (maxDepth + 1) * WF.cardW + maxDepth * WF.gapX;
+  const height = WF.pad * 2 + rows * WF.cardH + (rows - 1) * WF.gapY;
+
+  const edges = [];
+  for (const node of graph.nodes) {
+    for (const dep of node.dependsOn || []) {
+      if (positions.has(dep)) edges.push({ from: dep, to: node.id });
+    }
+  }
+  return { positions, edges, width, height, level };
+}
+
+/** 从 start 沿 dependsOn 能否走到 needle：加边前用它挡环 */
+function dependsOnPath(graph, startId, needle, seen = new Set()) {
+  if (startId === needle) return true;
+  if (seen.has(startId)) return false;
+  seen.add(startId);
+  const node = graph.nodes.find((item) => item.id === startId);
+  if (!node) return false;
+  return (node.dependsOn || []).some((dep) => dependsOnPath(graph, dep, needle, seen));
+}
+
+function connectGraphNodes(fromId, toId) {
+  const graph = state.graph;
+  if (!graph) return;
+  if (fromId === toId) return toast('不能把角色连到自己', true);
+  const target = graph.nodes.find((node) => node.id === toId);
+  if (!target) return;
+  if ((target.dependsOn || []).includes(fromId)) {
+    state.graphLinkFrom = null;
+    render();
+    return toast('这条连线已经存在');
+  }
+  if (dependsOnPath(graph, fromId, toId)) {
+    return toast('会形成环：这条线被拒绝', true);
+  }
+  target.dependsOn = [...(target.dependsOn || []), fromId];
+  state.graphLinkFrom = null;
+  render();
+  toast(`已连接 ${fromId} → ${toId}`);
+}
+
+function workflowEdge(edge, layout, run) {
+  const from = layout.positions.get(edge.from);
+  const to = layout.positions.get(edge.to);
+  const x1 = from.x + WF.cardW;
+  const y1 = from.y + WF.cardH / 2;
+  const x2 = to.x;
+  const y2 = to.y + WF.cardH / 2;
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+  const artifact = nodeRunOf(run, edge.from)?.artifact;
+  const label = artifact ? `产物 ${fmt(String(artifact).length)}` : '产物交接';
+  const tone = runStatusTone(nodeRunOf(run, edge.from)?.status);
+  return el('div', { class: 'wf-edge-group' },
+    el('div', {
+      class: 'wf-edge',
+      'data-tone': tone || null,
+      style: `left:${x1}px;top:${y1}px;width:${length}px;transform:rotate(${angle}deg)`,
+    }),
+    el('div', {
+      class: 'wf-edge-label',
+      'data-tone': tone || null,
+      style: `left:${(x1 + x2) / 2}px;top:${(y1 + y2) / 2}px`,
+      title: artifact ? String(artifact).slice(0, 240) : '运行后显示中间产物',
+    }, label));
+}
+
+function workflowNodeCard(node, layout, graph, run) {
+  const position = layout.positions.get(node.id);
+  const nodeRun = nodeRunOf(run, node.id);
+  const selected = state.graphNodeId === node.id;
+  const artifact = nodeRun?.artifact;
+  const roleName = node.role?.name || node.profile;
+  const mcpCount = node.mcpTools?.length ?? node.role?.mcpTools?.length ?? 0;
+  const stop = (event) => event?.stopPropagation?.();
+  return el('div', {
+    class: 'wf-node',
+    'data-selected': selected ? '1' : '0',
+    'data-status': nodeRun?.status || 'idle',
+    style: `left:${position.x}px;top:${position.y}px`,
+    onclick: (event) => {
+      stop(event);
+      if (state.graphLinkFrom) return connectGraphNodes(state.graphLinkFrom, node.id);
+      state.graphNodeId = node.id;
+      openNodeHarness(node, graph, run);
+      render();
+    },
+  },
+    el('div', { class: 'wf-node-head' },
+      el('span', { class: 'id' }, node.id),
+      el('span', { class: 'badge', 'data-tone': runStatusTone(nodeRun?.status) }, nodeRun?.status || '未运行')),
+    el('div', { class: 'wf-node-title' }, node.title || node.id),
+    el('div', { class: 'wf-node-meta' },
+      el('span', { class: 'badge', title: node.profile }, roleName),
+      el('span', { class: 'hint-line' },
+        `${(node.dependsOn || []).length} 上游 · 验收 ${node.acceptance?.length || 0}${mcpCount ? ` · MCP ${mcpCount}` : ''}`)),
+    el('div', { class: 'wf-node-flow' },
+      el('span', { class: 'in' }, `入 ${nodeRun?.ledger ? fmt(nodeRun.ledger.inputTokens) : '—'}`),
+      el('span', { class: 'arrow' }, '→'),
+      el('span', { class: 'out' }, artifact ? `产物 ${fmt(String(artifact).length)}` : '无产物')),
+    el('div', { class: 'wf-node-artifact' }, artifact ? firstLine(artifact) : '运行后显示中间数据'),
+    el('div', { class: 'wf-node-actions' },
+      el('button', {
+        class: 'ghost-btn', type: 'button',
+        onclick: (event) => {
+          stop(event);
+          state.graphLinkFrom = node.id;
+          render();
+          toast(`从 ${node.id} 出发：再点一个下游角色`);
+        },
+      }, '＋ 连线'),
+      el('button', {
+        class: 'ghost-btn', type: 'button',
+        onclick: (event) => {
+          stop(event);
+          state.graphNodeId = node.id;
+          openNodeHarness(node, graph, run);
+          render();
+        },
+      }, '配置')));
+}
+
+function graphSummary(graph, run) {
+  const mcpCount = graph.nodes.reduce((sum, node) => sum + (node.mcpTools?.length ?? node.role?.mcpTools?.length ?? 0), 0);
+  const status = run?.status || '未运行';
+  const tone = run?.status === 'completed' ? 'ok' : run?.status === 'failed' ? 'err' : run?.status === 'running' ? 'run' : null;
+  return el('div', { class: 'graph-summary' },
+    el('div', { class: 'graph-stat' }, el('span', { class: 'n' }, String(graph.nodes.length)), el('span', {}, '角色')),
+    el('div', { class: 'graph-stat' }, el('span', { class: 'n' }, String(mcpCount)), el('span', {}, 'MCP 工具')),
+    el('div', { class: 'graph-stat' }, el('span', { class: 'n' }, run?.ledger ? fmt(run.ledger.inputTokens) : '—'), el('span', {}, '输入 token')),
+    el('span', { class: 'spacer' }),
+    el('span', { class: 'badge', 'data-tone': tone }, status));
+}
+
+function workflowCanvas(graph, run) {
+  const layout = graphLayout(graph);
+  const canvas = el('div', { class: 'wf-canvas', style: `width:${layout.width}px;height:${layout.height}px` });
+  for (const edge of layout.edges) canvas.append(workflowEdge(edge, layout, run));
+  for (const node of graph.nodes) canvas.append(workflowNodeCard(node, layout, graph, run));
+  return el('div', { class: 'wf-wrap' },
+    el('div', { class: 'wf-toolbar' },
+      el('span', { class: 'wf-facts' }, `${graph.nodes.length} 个角色 · ${layout.edges.length} 条数据流`),
+      run ? el('span', { class: 'badge', 'data-tone': runStatusTone(run.status) }, `最近运行 ${run.status}`) : el('span', { class: 'hint-line' }, '还没有运行记录'),
+      el('span', { class: 'spacer' }),
+      state.graphLinkFrom
+        ? el('span', { class: 'wf-link-hint' }, `连线中：${state.graphLinkFrom} → 点一个下游角色`)
+        : el('span', { class: 'hint-line' }, '点角色配置 harness；点「＋连线」再点下游角色建立数据流'),
+      state.graphLinkFrom
+        ? el('button', { class: 'ghost-btn', onclick: () => { state.graphLinkFrom = null; render(); } }, '取消连线')
+        : null,
+      el('button', {
+        class: 'ghost-btn',
+        onclick: async () => {
+          try { await loadRuns(); } catch { /* 忽略 */ }
+          render();
+        },
+      }, '刷新数据')),
+    el('div', { class: 'wf-scroll' }, canvas));
+}
+
+function kv(label, value) {
+  return el('div', { class: 'kv' }, el('span', { class: 'k' }, label), el('span', { class: 'v' }, value));
+}
+
+function nodePanelSection(title, ...children) {
+  return el('section', { class: 'panel-block' }, el('h3', {}, title), ...children);
+}
+
+/** 节点级 MCP 工具：不勾 = 按任务自动匹配；一旦勾选/清空就变成显式选择 */
+function mcpSelection(node, refresh) {
+  if (state.mcpTools.length === 0) {
+    return el('div', { class: 'empty' }, '未连接 MCP 服务。把服务写进 .harness/mcp.json 后重启，这里会出现可启用的工具卡片。');
+  }
+  const selected = node.mcpTools;
+  const isAuto = selected === undefined;
+  return el('div', { class: 'mcp-list' },
+    el('div', { class: 'form-row' },
+      el('span', { class: 'hint-line' }, isAuto
+        ? '自动：按节点指令匹配 MCP 工具'
+        : `显式：${selected.length} 个工具${selected.length === 0 ? '（不使用 MCP）' : ''}`),
+      el('button', {
+        class: 'ghost-btn', type: 'button',
+        onclick: () => { delete node.mcpTools; refresh(); },
+      }, '恢复自动匹配')),
+    ...state.mcpTools.map((info) => el('label', { class: 'mcp-card' },
+      el('input', {
+        type: 'checkbox',
+        checked: (selected ?? []).includes(info.name) ? '1' : null,
+        onchange: () => {
+          const next = new Set(node.mcpTools ?? []);
+          if (next.has(info.name)) next.delete(info.name);
+          else next.add(info.name);
+          node.mcpTools = [...next];
+          refresh();
+        },
+      }),
+      el('div', { class: 'mcp-meta' },
+        el('div', { class: 'mcp-name' }, info.name, el('span', { class: 'chip' }, info.server)),
+        el('div', { class: 'hint-line' }, info.description || '')))));
+}
+
+function roleDraftFor(node, base) {  const spec = node.role;
+  return {
+    name: spec?.name ?? base?.name ?? node.profile,
+    backend: spec?.backend ?? 'llm',
+    tools: { include: [...(spec?.tools ?? base?.tools.include ?? ['read'])] },
+    scope: {
+      read: [...(spec?.scope.read ?? base?.scope.read ?? ['**'])],
+      write: [...(spec?.scope.write ?? base?.scope.write ?? [])],
+      deny: [...(spec?.scope.deny ?? base?.scope.deny ?? [])],
+    },
+    model: {
+      provider: spec?.model?.provider ?? base?.model.provider ?? '',
+      model: spec?.model?.model ?? base?.model.model ?? '',
+    },
+    sandbox: spec?.sandbox ?? base?.sandbox ?? 'workspace-write',
+    notes: spec?.notes ?? base?.notes ?? '',
+  };
+}
+
+function roleFromDraft(draft) {
+  return {
+    name: draft.name,
+    backend: draft.backend && draft.backend !== 'llm' ? draft.backend : undefined,
+    tools: [...draft.tools.include],
+    scope: {
+      read: [...draft.scope.read],
+      write: [...draft.scope.write],
+      deny: draft.scope.deny?.length ? [...draft.scope.deny] : undefined,
+    },
+    model: draft.model.provider || draft.model.model
+      ? { provider: draft.model.provider || undefined, model: draft.model.model || undefined }
+      : undefined,
+    sandbox: draft.sandbox,
+    notes: draft.notes,
+  };
+}
+
+/** 点一个角色：右栏同时配"节点"与"它的 harness"，数据流转也在同一处看 */
+function openNodeHarness(node, graph, run) {
+  const baseRole = state.roles.find((item) => item.id === node.profile)
+    || state.profiles.find((item) => item.id === node.profile)
+    || null;
+  const draft = roleDraftFor(node, baseRole);
+  const nodeRun = nodeRunOf(run, node.id);
+  const refresh = () => {
+    openNodeHarness(node, graph, run);
+    render();
+  };
+  const applyRole = () => {
+    node.role = roleFromDraft(draft);
+    refresh();
+  };
+  const body = el('div', { class: 'node-panel' });
+
+  body.append(nodePanelSection(`角色 ${node.id}`,
+    el('div', { class: 'form-row' },
+      el('button', {
+        class: 'ghost-btn', type: 'button',
+        onclick: () => {
+          state.graphLinkFrom = node.id;
+          closeRight();
+          render();
+          toast(`从 ${node.id} 出发：再点一个下游角色`);
+        },
+      }, '＋ 连接下游'),
+      el('button', {
+        class: 'ghost-btn', type: 'button',
+        onclick: () => {
+          graph.nodes = graph.nodes.filter((item) => item !== node);
+          state.graphNodeId = null;
+          closeRight();
+          render();
+        },
+      }, '删除节点')),
+    field('标题', inputOf(node.title, (value) => { node.title = value; render(); })),
+    field('执行后端', selectOf(['llm', ...state.agentBackends.map((item) => item.id)], draft.backend || 'llm', (value) => {
+      draft.backend = value;
+      applyRole();
+    })),
+    field('这一步做什么', textareaOf(node.instruction || '', (value) => { node.instruction = value; })),
+    el('div', { class: 'dep-list' },
+      el('div', { class: 'dep-label' }, '上游依赖（数据从这里流进来）'),
+      ...graph.nodes.filter((item) => item.id !== node.id).map((other) => {
+        const box = el('input', { type: 'checkbox', checked: (node.dependsOn || []).includes(other.id) ? '1' : null });
+        box.addEventListener('change', () => {
+          const set = new Set(node.dependsOn || []);
+          if (box.checked) set.add(other.id); else set.delete(other.id);
+          node.dependsOn = [...set];
+          refresh();
+        });
+        return el('label', { class: 'dep-item' }, box, ` ${other.id}`);
+      }))));
+
+  // 节点级验收：只回灌失败项，所以这里必须看得见
+  node.acceptance = node.acceptance || [];
+  const acceptanceRows = node.acceptance.map((item, index) => {
+    const kind = selectOf(['cmd', 'script', 'manual'], item.kind || 'cmd', (value) => { item.kind = value; refresh(); });
+    const value = inputOf(item.kind === 'manual' ? item.note || '' : item.cmd || item.path || '', (next) => {
+      if (item.kind === 'cmd') { item.cmd = next; delete item.path; delete item.note; }
+      else if (item.kind === 'script') { item.path = next; delete item.cmd; delete item.note; }
+      else { item.note = next; delete item.cmd; delete item.path; }
+    });
+    return formRow(kind, value, el('button', {
+      class: 'ghost-btn', type: 'button',
+      onclick: () => { node.acceptance.splice(index, 1); refresh(); },
+    }, '✕'));
+  });
+  body.append(nodePanelSection('验收（脚本判定优先）',
+    ...acceptanceRows,
+    el('button', {
+      class: 'ghost-btn', type: 'button',
+      onclick: () => { node.acceptance = [...node.acceptance, { kind: 'cmd', cmd: '', expect: { exitCode: 0 } }]; refresh(); },
+    }, '+ 验收')));
+
+  const roleIds = [...new Set([node.profile, ...state.roles.map((item) => item.id), ...state.profiles.map((item) => item.id)])];
+  body.append(nodePanelSection('角色 harness',
+    el('div', { class: 'node-harness' },
+      el('div', { class: 'form-row' },
+        field('角色', selectOf(roleIds, node.profile, (value) => {
+          node.profile = value;
+          delete node.role; // 换角色 = 回到该角色的默认配置
+          refresh();
+        })),
+        el('span', { class: 'hint-line' }, node.role ? '本节点已覆盖默认角色' : '继承默认角色（内建，无需配置）')),
+      el('div', { class: 'form-row' },
+        field('显示名', inputOf(draft.name, (value) => { draft.name = value; applyRole(); })),
+        field('沙箱', selectOf(['read-only', 'workspace-write', 'danger-full-access'], draft.sandbox || 'workspace-write', (value) => {
+          draft.sandbox = value;
+          applyRole();
+        }))),
+      el('div', { class: 'form-row' },
+        field('provider', inputOf(draft.model.provider, (value) => { draft.model.provider = value; applyRole(); })),
+        field('model', inputOf(draft.model.model, (value) => { draft.model.model = value; applyRole(); }))),
+      toolPalette(draft, { compact: true, onChange: applyRole }),
+      el('div', { class: 'context-grid' },
+        field('可读 read', textareaOf(draft.scope.read.join('\n'), (value) => { draft.scope.read = lines(value); applyRole(); })),
+        field('可写 write', textareaOf(draft.scope.write.join('\n'), (value) => { draft.scope.write = lines(value); applyRole(); })),
+        field('拒绝 deny', textareaOf((draft.scope.deny || []).join('\n'), (value) => {
+          draft.scope.deny = lines(value);
+          applyRole();
+        }))),
+      field('角色说明', textareaOf(draft.notes || '', (value) => { draft.notes = value; applyRole(); })),
+      el('div', { class: 'form-row' },
+        el('button', { class: 'ghost-btn', type: 'button', onclick: () => saveGraph() }, '保存任务'),
+        el('button', {
+          class: 'ghost-btn', type: 'button',
+          onclick: () => { delete node.role; refresh(); },
+        }, '恢复默认'),
+        el('span', { class: 'hint-line' }, '只改这个节点；不写 profiles.json')))));
+
+  body.append(nodePanelSection('MCP 工具（按需启用）',
+    mcpSelection(node, refresh)));
+
+  body.append(nodePanelSection('中间数据流转',
+    el('div', { class: 'flow-facts' },
+      kv('状态', nodeRun?.status || '未运行'),
+      kv('账本', nodeRun?.ledger ? `in ${fmt(nodeRun.ledger.inputTokens)} / out ${fmt(nodeRun.ledger.outputTokens)} · steps ${nodeRun.ledger.steps}` : '—'),
+      kv('验收', node.acceptance.length
+        ? `${(nodeRun?.acceptance || []).filter((item) => item.passed).length}/${node.acceptance.length}`
+        : '未设')),
+    ...(node.dependsOn || []).map((dep) => {
+      const upstream = nodeRunOf(run, dep);
+      const artifact = upstream?.artifact;
+      return el('div', { class: 'flow-block' },
+        el('div', { class: 'flow-block-head' },
+          el('span', {}, `${dep} → ${node.id}`),
+          el('span', { class: 'hint-line' }, artifact ? `${fmt(String(artifact).length)} 字符` : '无产物')),
+        el('pre', { class: 'mono flow-pre' }, artifact ? String(artifact).slice(0, 1600) : '运行后显示上游产物'));
+    }),
+    el('div', { class: 'flow-block' },
+      el('div', { class: 'flow-block-head' },
+        el('span', {}, `${node.id} → 下游`),
+        el('span', { class: 'hint-line' }, nodeRun?.artifact ? `${fmt(String(nodeRun.artifact).length)} 字符` : '无产物')),
+      el('pre', { class: 'mono flow-pre' }, nodeRun?.artifact ? String(nodeRun.artifact).slice(0, 2000) : '运行后显示本节点的确认事实'))));
+
+  openRight(`角色 · ${node.id}`, body, { keepScroll: true });
+}
+
+function renderGraph() {
+  const wrap = el('div', { class: 'panel' });
+  const inner = el('div', { class: 'panel-inner' });
+  wrap.append(inner);
+
+  const graph = state.graph ?? { id: '', brief: '', nodes: [] };
+
+  inner.append(el('div', { class: 'card' },
+    el('div', { class: 'card-head' },
+      el('h2', {}, '从目标生成'),
+      el('span', { class: 'spacer' }),
+      el('span', { class: 'hint-line' }, state.graphPath || '未保存')),
+    el('div', { class: 'card-body' },
+      el('textarea', { id: 'brief', placeholder: '用一句话描述目标。短句会直接生成单节点（不花计划器调用）。', style: 'min-height:64px' }, graph.brief || ''),
+      el('div', { class: 'form-row' },
+        el('button', { class: 'ghost-btn', onclick: planGraph }, '生成任务图'),
+        el('button', { class: 'ghost-btn', onclick: saveGraph }, '保存'),
+        el('button', { class: 'send-btn', onclick: runGraph }, '运行'),
+        el('span', { class: 'spacer' }),
+        el('span', { class: 'hint-line' }, runForGraph(graph) ? '点角色看数据流转；画布是草稿，改完记得保存' : '运行后角色卡会显示产值与账本')))));
+
+  if (graph.nodes.length === 0) {
+    inner.append(el('div', { class: 'empty' }, '还没有角色。写目标点「生成」，或点下面「+ 添加角色」。'));
+  } else {
+    inner.append(graphSummary(graph, runForGraph(graph)));
+    inner.append(workflowCanvas(graph, runForGraph(graph)));
+  }
+
+  inner.append(el('div', { class: 'form-row' },
+    el('button', {
+      class: 'ghost-btn',
+      onclick: () => {
+        state.graph = state.graph ?? { id: `graph_${Date.now().toString(36)}`, brief: '', nodes: [] };
+        let n = state.graph.nodes.length + 1;
+        while (state.graph.nodes.some((node) => node.id === `n${n}`)) n++;
+        state.graph.nodes.push({
+          id: `n${n}`, title: '新角色', profile: state.profiles[0]?.id ?? 'implement',
+          instruction: '', dependsOn: [], acceptance: [],
+        });
+        state.graphNodeId = `n${n}`;
+        render();
+      },
+    }, '+ 添加角色')));
+
+  return wrap;
+}
+
+async function planGraph() {
+  const brief = document.querySelector('#brief')?.value.trim();
+  if (!brief) return toast('先写目标', true);
+  try {
+    const data = await api('/api/graphs/plan', { method: 'POST', body: { brief } });
+    state.graph = data.graph;
+    state.graphPath = data.path;
+    await loadGraphs();
+    render();
+    toast(`生成了 ${data.graph.nodes.length} 个节点`);
+  } catch (error) { toast(error.message, true); }
+}
+
+async function saveGraph() {
+  const graph = state.graph;
+  if (!graph) return toast('还没有任务图', true);
+  try {
+    const path = state.graphPath || `.harness/graph_${Date.now().toString(36)}.json`;
+    // 会话级任务文件是 TaskRecord 包装，不能当普通任务图写：走 task 接口保住 runId/status
+    if (path.startsWith('.harness/tasks/')) {
+      const sessionId = state.sessionId || /tasks\/(.+)\.json$/.exec(path)?.[1];
+      if (!sessionId) return toast('任务文件缺少会话 id，不能保存', true);
+      const data = await api(`/api/sessions/${sessionId}/task`, { method: 'PUT', body: { graph } });
+      state.graph = data.task.graph;
+      state.graphPath = data.task.path;
+      state.chat.task = data.task;
+      render();
+      toast('任务已保存');
+      return;
+    }
+    const data = await api('/api/graphs', { method: 'PUT', body: { path, graph } });
+    state.graphPath = data.path;
+    state.graph = data.graph;
+    await loadGraphs();
+    render();
+    toast('已保存 ' + data.path);
+  } catch (error) { toast(error.message, true); }
+}
+
+async function runGraph() {
+  await saveGraph();
+  if (!state.graphPath) return;
+  // 会话任务由系统 agent 的 task_run 执行（要流进对话与进度），不直接走 /api/runs
+  if (state.graphPath.startsWith('.harness/tasks/')) {
+    go('chat');
+    toast('任务已保存；对系统 agent 说「运行」即可');
+    return;
+  }
+  try {
+    await api('/api/runs', { method: 'POST', body: { path: state.graphPath } });
+    await loadRuns();
+    go('runs');
+  } catch (error) { toast(error.message, true); }
+}
+
+/* ---------------------------------- 配置台 ---------------------------------- */
+
+function card(title, ...body) {
+  return el('div', { class: 'card' },
+    el('div', { class: 'card-head' }, el('h2', {}, title)),
+    el('div', { class: 'card-body' }, ...body));
+}
+
+const formRow = (...children) => el('div', { class: 'form-row' }, ...children);
+
+/* ------------------------------ 配置台：harness 可视化 ------------------------------ */
+
+const TOOL_GROUPS = [
+  { id: 'files', label: '文件', tools: ['read', 'write', 'edit'] },
+  { id: 'nav', label: '导航', tools: ['glob', 'grep', 'exports'] },
+  { id: 'exec', label: '执行（解释器由沙箱决定）', tools: ['shell'] },
+  { id: 'collab', label: '协作', tools: ['todo', 'ptc'] },
+];
+const SHELL_TOOL_IDS = new Set(['shell']);
+
+function toolEntry(id) {
+  return state.catalog.find((tool) => tool.id === id) || { id, name: id, description: '', tokensApprox: 0 };
+}
+
+function addProfile() {
+  let n = state.profiles.length + 1;
+  while (state.profiles.some((profile) => profile.id === `role${n}`)) n++;
+  state.profiles.push({
+    id: `role${n}`,
+    name: `新角色 ${n}`,
+    role: `role${n}`,
+    model: { provider: 'deepseek', model: 'deepseek-chat' },
+    tools: { include: ['read'] },
+    scope: { read: ['**'], write: [] },
+  });
+  state.profileIndex = state.profiles.length - 1;
+  render();
+}
+
+function removeProfile() {
+  if (state.profiles.length <= 1) return toast('至少保留一个 profile', true);
+  const removed = state.profiles.splice(state.profileIndex, 1)[0];
+  state.profileIndex = Math.min(state.profileIndex, state.profiles.length - 1);
+  render();
+  toast(`已从草稿移除 ${removed.id}（保存后生效）`);
+}
+
+function toolCard(profile, id, selected, options) {
+  const meta = toolEntry(id);
+  const on = selected.has(id);
+  return el('button', {
+    class: 'tool-card',
+    'data-on': on ? '1' : '0',
+    type: 'button',
+    title: meta.description || id,
+    onclick: () => {
+      const set = new Set(profile.tools.include || []);
+      if (set.has(id)) {
+        set.delete(id);
+      } else {
+        // 一个 agent 只暴露一个 shell 方言：选 pwsh 就摘掉 shell/bash
+        if (SHELL_TOOL_IDS.has(id)) {
+          for (const shellId of SHELL_TOOL_IDS) set.delete(shellId);
+        }
+        set.add(id);
+      }
+      profile.tools.include = [...set];
+      (options && options.onChange ? options.onChange : render)();
+    },
+  },
+    el('span', { class: 'tool-card-glyph' }, toolGlyph(id)),
+    el('span', { class: 'tool-card-main' },
+      el('span', { class: 'tool-card-name' }, id, el('span', { class: 'tok' }, `${meta.tokensApprox || 0} tok`)),
+      el('span', { class: 'tool-card-desc' }, meta.description || '')),
+    el('span', { class: 'switch', 'data-on': on ? '1' : '0' }));
+}
+
+function toolPalette(profile, options = {}) {
+  const selected = new Set(profile.tools.include || []);
+  const known = new Set(state.catalog.map((tool) => tool.id));
+  const cost = [...selected].reduce((sum, id) => sum + (toolEntry(id).tokensApprox || 0), 0);
+  const groups = TOOL_GROUPS
+    .map((group) => ({ ...group, items: group.tools.filter((id) => known.has(id)) }))
+    .filter((group) => group.items.length > 0);
+  // 目录里没有的工具（profile 写了但当前版本不认识）也要显示，否则保存失败却看不出原因
+  const extra = [...selected].filter((id) => !known.has(id));
+
+  const root = el('div', { class: `tool-palette${options.compact ? ' compact' : ''}` },
+    el('div', { class: 'tool-palette-head' },
+      el('span', { class: 'summary' }, `已选 ${selected.size} 个 · ${cost} tok/步`),
+      el('span', { class: 'spacer' }),
+      el('span', { class: 'hint-line' }, selected.size === 0 ? '至少选一个工具' : '点卡片开关')));
+  for (const group of groups) {
+    root.append(el('div', { class: 'tool-group' },
+      el('div', { class: 'tool-group-label' }, group.label),
+      el('div', { class: 'tool-grid' },
+        ...group.items.map((id) => toolCard(profile, id, selected, options)))));
+  }
+  if (extra.length > 0) {
+    root.append(el('div', { class: 'tool-group' },
+      el('div', { class: 'tool-group-label' }, '未识别'),
+      el('div', { class: 'tool-grid' }, ...extra.map((id) => toolCard(profile, id, selected, options)))));
+  }
+  return root;
+}
+
+function setCompaction(profile, key, value) {
+  profile.compaction = { ...(profile.compaction || {}), [key]: value };
+}
+
+function mcpCatalogCard() {
+  const suggestions = state.mcpSuggestions ?? [];
+  const suggestionNodes = suggestions.map((item) => el('div', { class: 'mcp-card' },
+    el('div', { class: 'mcp-meta' },
+      el('div', { class: 'mcp-name' }, item.label, el('span', { class: 'chip' }, '推荐')),
+      el('div', { class: 'hint-line' }, item.description || ''),
+      el('div', { class: 'hint-line' }, item.note || ''))));
+
+  if (state.mcpTools.length === 0) {
+    return card('MCP 工具（已连接）',
+      el('div', { class: 'empty' }, '未连接 MCP 服务；系统 agent 只用内置工具。把服务写进 .harness/mcp.json 后重启。'),
+      ...suggestionNodes);
+  }
+  return card('MCP 工具（已连接）',
+    el('span', { class: 'hint-line' }, '系统 agent 自动启用；长程角色在任务视图里按需勾选，未勾选时按指令自动匹配。'),
+    ...state.mcpTools.map((info) => el('div', { class: 'mcp-card' },
+      el('div', { class: 'mcp-meta' },
+        el('div', { class: 'mcp-name' }, info.name, el('span', { class: 'chip' }, info.server)),
+        el('div', { class: 'hint-line' }, info.description || '')))),
+    suggestions.length > 0 ? el('span', { class: 'hint-line' }, '可考虑的 MCP 服务（需用户确认后再安装）') : null,
+    ...suggestionNodes);
+}
+
+function contextCard(profile) {
+  const compaction = profile.compaction || {};
+  const budget = profile.budget || {};
+  return card('上下文（窗口与压缩）',
+    field('角色说明（追加到系统提示词的 role-notes 段）',
+      textareaOf(profile.notes || '', (value) => { profile.notes = value; })),
+    el('div', { class: 'context-grid' },
+      field('上下文窗口（token）', numberOf(compaction.contextWindow ?? 64000, (value) => setCompaction(profile, 'contextWindow', value))),
+      field('压缩阈值（0–1）', numberOf(compaction.thresholdRatio ?? 0.75, (value) => setCompaction(profile, 'thresholdRatio', value))),
+      field('压缩保留（0–1）', numberOf(compaction.retainRatio ?? 0.16, (value) => setCompaction(profile, 'retainRatio', value))),
+      field('maxSteps（只防死循环）', numberOf(budget.maxSteps, (value) => { profile.budget = { ...(profile.budget || {}), maxSteps: value }; })),
+      field('沙箱', selectOf(['read-only', 'workspace-write', 'danger-full-access'], profile.sandbox || 'workspace-write', (value) => { profile.sandbox = value; }))),
+    el('div', { class: 'form-row' },
+      el('button', { class: 'ghost-btn', onclick: () => previewContext(profile) }, '预览系统提示词'),
+      el('span', { class: 'hint-line' }, '按当前草稿 + 当前工作模式即时组装，不写盘')),
+    el('span', { class: 'hint-line' }, '不设 maxInputTokens：所有 agent 只按上下文窗口压缩，不按输入 token 掐断'));
+}
+
+async function previewContext(profile) {
+  try {
+    const data = await api('/api/context/preview', { method: 'POST', body: { profile, mode: sessionMode() } });
+    const sections = (data.sections || []).map((section) =>
+      el('div', { class: 'ctx-section' },
+        el('span', { class: 'name' }, section.name),
+        el('span', { class: 'order' }, `#${section.order}`),
+        el('span', { class: 'spacer' }),
+        el('span', { class: 'chars' }, `${section.chars} 字符 · ≈${section.tokensApprox} tok`)));
+    openRight('系统提示词预览',
+      el('div', { class: 'ctx-preview' },
+        el('div', { class: 'ctx-meta' },
+          `模式 ${modeLabelOf(sessionMode())} · ${data.chars} 字符 · ≈${data.tokensApprox} tok · 工具 ${(data.toolNames || []).join(', ')}`),
+        el('div', { class: 'ctx-sections' }, ...sections),
+        el('pre', { class: 'mono ctx-pre' }, data.text || '')));
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+async function saveAgents() {
+  const agent = state.agents[state.agentMode];
+  if (!agent) return;
+  try {
+    const data = await api('/api/agents', {
+      method: 'PUT',
+      body: { mode: state.agentMode, patch: agent },
+    });
+    state.agents[state.agentMode] = data.agent;
+    state.agentsPath = data.path || state.agentsPath;
+    toast(`${state.agentMode} agent 已保存，重启服务后生效`);
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+function agentScopeText(agent, key) {
+  return (agent.scope?.[key] || []).join('\n');
+}
+
+function setAgentScope(agent, key, value) {
+  agent.scope = { ...(agent.scope || {}), [key]: value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean) };
+}
+
+function renderAgents() {
+  const modes = ['standard', 'ptc', 'long-horizon'];
+  const labels = { standard: '标准', ptc: 'PTC', 'long-horizon': '长程' };
+  if (!state.agents[state.agentMode]) state.agentMode = modes.find((mode) => state.agents[mode]) || 'standard';
+  const agent = state.agents[state.agentMode];
+
+  const wrap = el('div', { class: 'panel' });
+  const inner = el('div', { class: 'panel-inner settings-inner' });
+  wrap.append(inner);
+
+  inner.append(el('div', { class: 'settings-hero' },
+    el('h1', {}, 'Agent 配置'),
+    el('p', {}, '每个模式一份默认 agent：模型、工具、边界、沙箱、推理强度、权限、上下文与压缩。不是角色。'),
+    el('div', { class: 'settings-kv' },
+      el('span', {}, `存储：${state.agentsPath || '.harness/agents.json'}`),
+      el('span', {}, '改完重启服务生效'))));
+
+  inner.append(el('div', { class: 'agent-tabs' }, ...modes.map((mode) => el('button', {
+    class: 'agent-tab',
+    type: 'button',
+    'data-active': mode === state.agentMode ? '1' : '0',
+    disabled: state.agents[mode] ? null : 'disabled',
+    onclick: () => { state.agentMode = mode; render(); },
+  }, labels[mode], el('small', {}, mode)))));
+
+  if (!agent) {
+    inner.append(el('div', { class: 'empty' }, '这个模式没有 agent 配置；检查 .harness/agents.json。'));
+    return wrap;
+  }
+
+  inner.append(el('div', { class: 'settings-group' },
+    el('div', { class: 'settings-head' }, el('h2', {}, `${labels[state.agentMode]} · 模型`)),
+    el('div', { class: 'agent-grid' },
+      field('Provider', textareaOf(agent.model?.provider || '', (value) => { agent.model = { ...(agent.model || {}), provider: value.trim() }; })),
+      field('模型名', textareaOf(agent.model?.model || '', (value) => { agent.model = { ...(agent.model || {}), model: value.trim() }; })),
+      field('Base URL', textareaOf(agent.model?.baseUrl || '', (value) => { agent.model = { ...(agent.model || {}), baseUrl: value.trim() || undefined }; })),
+      field('API Key 环境变量', textareaOf(agent.model?.apiKeyEnv || '', (value) => { agent.model = { ...(agent.model || {}), apiKeyEnv: value.trim() || undefined }; })))));
+
+  inner.append(el('div', { class: 'settings-group' },
+    el('div', { class: 'settings-head' }, el('h2', {}, '工具菜单')),
+    toolPalette(agent, { onChange: render })));
+
+  inner.append(el('div', { class: 'settings-group' },
+    el('div', { class: 'settings-head' }, el('h2', {}, '边界与沙箱')),
+    el('div', { class: 'agent-grid' },
+      field('可读 glob（每行一条）', textareaOf(agentScopeText(agent, 'read'), (value) => setAgentScope(agent, 'read', value))),
+      field('可写 glob（每行一条）', textareaOf(agentScopeText(agent, 'write'), (value) => setAgentScope(agent, 'write', value))),
+      field('拒绝 glob（每行一条）', textareaOf(agentScopeText(agent, 'deny'), (value) => setAgentScope(agent, 'deny', value))),
+      field('沙箱', selectOf(['read-only', 'workspace-write', 'danger-full-access'], agent.sandbox || 'workspace-write', (value) => { agent.sandbox = value; })))));
+
+  inner.append(el('div', { class: 'settings-group' },
+    el('div', { class: 'settings-head' }, el('h2', {}, '执行与上下文')),
+    el('div', { class: 'agent-grid' },
+      field('执行后端', selectOf(['llm', ...state.agentBackends.map((item) => item.id)], agent.backend || 'llm', (value) => { agent.backend = value; })),
+      field('外部 agent 写工作区', (() => {
+        const box = el('input', { type: 'checkbox', checked: agent.externalApproved ? '1' : null });
+        box.addEventListener('change', () => { agent.externalApproved = Boolean(box.checked); });
+        return el('label', { class: 'hint-line' }, box, ' 允许 workspace-write / danger（保存即视为启动审批）');
+      })()),
+      field('推理强度', selectOf(['low', 'medium', 'high'], agent.reasoningEffort || 'medium', (value) => { agent.reasoningEffort = value; })),
+      field('默认权限', selectOf(['read-only', 'workspace-write', 'danger-full-access'], agent.permission || 'workspace-write', (value) => { agent.permission = value; })),
+      field('上下文窗口（token）', numberOf(agent.context?.window ?? 64000, (value) => { agent.context = { ...(agent.context || {}), window: value }; })),
+      field('自动压缩', selectOf(['true', 'false'], agent.compaction?.enabled === false ? 'false' : 'true', (value) => { agent.compaction = { ...(agent.compaction || {}), enabled: value === 'true' }; })),
+      field('压缩阈值（0–1）', numberOf(agent.compaction?.thresholdRatio ?? 0.75, (value) => { agent.compaction = { ...(agent.compaction || {}), thresholdRatio: value }; })),
+      field('压缩保留（0–1）', numberOf(agent.compaction?.retainRatio ?? 0.16, (value) => { agent.compaction = { ...(agent.compaction || {}), retainRatio: value }; })))));
+
+  inner.append(el('div', { class: 'form-row' },
+    el('button', { class: 'send-btn', type: 'button', onclick: saveAgents }, '保存 Agent 配置'),
+    el('span', { class: 'hint-line' }, '保存写入 .harness/agents.json；基础插件与模式插件仍由「插件」页管理')));
+
+  return wrap;
+}
+
+function renderSettings() {
+  const wrap = el('div', { class: 'panel' });
+  const inner = el('div', { class: 'panel-inner' });
+  wrap.append(inner);
+
+  const profile = state.profiles[state.profileIndex];
+  if (!profile) {
+    inner.append(el('div', { class: 'empty' }, '没有 profile'));
+    return wrap;
+  }
+
+  const cost = (profile.tools.include || []).reduce((sum, id) => sum + (toolEntry(id).tokensApprox || 0), 0);
+
+  // 顶部：角色 + 概览（配 harness 时先看"这套东西多大"）
+  inner.append(el('div', { class: 'harness-head' },
+    el('div', { class: 'harness-title' },
+      el('h1', {}, 'Harness 配置'),
+      el('span', { class: 'hint-line' }, `${profile.id} · ${profile.role}`)),
+    el('span', { class: 'spacer' }),
+    el('button', { class: 'ghost-btn', onclick: addProfile }, '+ 新角色'),
+    el('button', { class: 'ghost-btn', onclick: removeProfile }, '移除')));
+  inner.append(el('div', { class: 'harness-overview' },
+    el('span', { class: 'chip', 'data-tone': 'accent' }, `${profile.tools.include?.length ?? 0} 个工具`),
+    el('span', { class: 'chip' }, `≈${cost} tok/步`),
+    el('span', { class: 'chip' }, `${profile.model.provider}/${profile.model.model}`),
+    el('span', { class: 'chip' }, profile.sandbox || 'workspace-write'),
+    el('span', { class: 'chip' }, `上下文 ${(profile.compaction?.contextWindow ?? 64000).toLocaleString()}`)));
+
+  inner.append(card('工具菜单（可视化选择）', toolPalette(profile)));
+  inner.append(contextCard(profile));
+  inner.append(mcpCatalogCard());
+
+  inner.append(card('基本信息',
+    formRow(
+      field('id', inputOf(profile.id, (value) => { profile.id = value; })),
+      field('name', inputOf(profile.name, (value) => { profile.name = value; })),
+      field('role', inputOf(profile.role, (value) => { profile.role = value; }))),
+    formRow(
+      field('provider', inputOf(profile.model.provider, (value) => { profile.model.provider = value; })),
+      field('model', inputOf(profile.model.model, (value) => { profile.model.model = value; })))));
+
+  inner.append(card('读写边界',
+    formRow(
+      field('可读 read', textareaOf((profile.scope.read || []).join('\n'), (value) => { profile.scope.read = lines(value); })),
+      field('可写 write', textareaOf((profile.scope.write || []).join('\n'), (value) => { profile.scope.write = lines(value); })),
+      field('拒绝 deny', textareaOf((profile.scope.deny || []).join('\n'), (value) => {
+        const list = lines(value);
+        profile.scope.deny = list.length ? list : undefined;
+      })))));
+
+  // 运行与验收
+  profile.acceptance = profile.acceptance || [];
+  const acceptanceRows = profile.acceptance.map((item, index) => {
+    const kind = selectOf(['cmd', 'script', 'manual'], item.kind, (value) => { item.kind = value; render(); });
+    const value = inputOf(item.kind === 'manual' ? item.note || '' : item.cmd || item.path || '', (next) => {
+      if (item.kind === 'cmd') { item.cmd = next; delete item.path; delete item.note; }
+      else if (item.kind === 'script') { item.path = next; delete item.cmd; delete item.note; }
+      else { item.note = next; delete item.cmd; delete item.path; }
+    });
+    const exit = numberOf(item.expect?.exitCode ?? 0, (next) => { item.expect = { ...(item.expect || {}), exitCode: next }; });
+    const remove = el('button', { class: 'ghost-btn', onclick: () => { profile.acceptance.splice(index, 1); render(); } }, '✕');
+    return formRow(kind, value, exit, remove);
+  });
+  const addAcceptance = el('button', {
+    class: 'ghost-btn',
+    onclick: () => {
+      profile.acceptance = [...(profile.acceptance || []), { kind: 'cmd', cmd: '', expect: { exitCode: 0 } }];
+      render();
+    },
+  }, '+ 验收');
+  inner.append(card('运行与验收', ...acceptanceRows, addAcceptance));
+
+  // 环境事实
+  const probeText = (state.env?.env.probes || [])
+    .map((probe) => `${probe.ok ? '✓' : '✗'} ${probe.name}:${probe.target}${probe.detail ? ' — ' + probe.detail : ''}`)
+    .join('\n');
+  inner.append(card('环境探测（事实）', el('pre', { class: 'mono', style: 'margin:0;max-height:180px;overflow:auto' }, probeText)));
+
+  return wrap;
+}
+function field(label, control) {
+  return el('div', { class: 'field' }, el('label', {}, label), control);
+}
+function inputOf(value, onChange) {
+  const node = el('input', { type: 'text', value: value ?? '' });
+  node.addEventListener('change', () => onChange(node.value));
+  return node;
+}
+function numberOf(value, onChange) {
+  const node = el('input', { type: 'number', value: value ?? '' });
+  node.addEventListener('change', () => onChange(node.value === '' ? undefined : Number(node.value)));
+  return node;
+}
+function textareaOf(value, onChange) {
+  const node = el('textarea', {}, value ?? '');
+  node.addEventListener('change', () => onChange(node.value));
+  return node;
+}
+function selectOf(options, value, onChange) {
+  const node = el('select', {}, ...options.map((option) => el('option', { value: option, selected: option === value ? '1' : null }, option)));
+  node.addEventListener('change', () => onChange(node.value));
+  return node;
+}
+function lines(text) {
+  return text.split('\n').map((line) => line.trim()).filter(Boolean);
+}
+
+async function loadProfiles() {
+  const data = await api('/api/profiles');
+  state.profiles = data.profiles ?? [];
+  // writePath 而不是 path：没有 profiles.json 时服务端读的是示例文件，
+  // 但保存必须落到一个可写的真实文件，不能把示例改掉
+  state.profilesPath = data.writePath || data.path;
+  state.profileIndex = Math.min(state.profileIndex, Math.max(0, state.profiles.length - 1));
+}
+
+async function saveProfiles() {
+  try {
+    const path = state.profilesPath || 'profiles.json';
+    const data = await api('/api/profiles', { method: 'PUT', body: { path, profiles: state.profiles } });
+    state.profiles = data.profiles;
+    state.profilesPath = data.writePath || data.path;
+    render();
+    toast('已保存 ' + data.path + (data.note ? `（${data.note}）` : ''));
+  } catch (error) { toast(error.message, true); }
+}
+
+/* ---------------------------------- 右栏 ---------------------------------- */
+
+function openRight(title, body, options = {}) {
+  const bar = $('#rightbar');
+  // 面板里点工具卡会重建整块内容：把滚动位置带上，别每点一次就跳回顶部
+  const previous = options.keepScroll ? document.querySelector('.rightbar-body')?.scrollTop ?? 0 : 0;
+  bar.textContent = '';
+  const content = el('div', { class: 'rightbar-body' }, body);
+  bar.append(
+    el('div', { class: 'rightbar-head' }, el('span', { class: 't' }, title),
+      el('button', { class: 'icon-btn', onclick: closeRight }, '✕')),
+    content,
+  );
+  if (previous) content.scrollTop = previous;
+  $('#frame').dataset.right = 'open';
+}
+
+function closeRight() {
+  $('#frame').dataset.right = 'closed';
+  $('#rightbar').textContent = '';
+}
+
+/* ---------------------------------- 标题栏与菜单（桌面端） ---------------------------------- */
+
+function updateTitlebarTitle() {
+  const node = document.getElementById('tb-title');
+  if (node) node.textContent = viewTitleText();
+}
+
+function editAction(action) {
+  if (window.adm && window.adm.edit) {
+    void window.adm.edit(action);
+    return;
+  }
+  document.execCommand(action);
+}
+
+function desktopCall(name) {
+  const fn = window.adm && window.adm[name];
+  if (typeof fn !== 'function') {
+    toast('这个操作只在桌面端可用', true);
+    return;
+  }
+  const result = fn();
+  if (result && typeof result.catch === 'function') result.catch((error) => toast(error.message, true));
+}
+
+function showContextInspector() {
+  const mode = sessionMode();
+  const agent = state.agents[mode] || {};
+  const pluginRows = state.plugins.map((plugin) => el('div', { class: 'hint-line' },
+    `${plugin.state === 'failed' ? '✗' : plugin.enabled ? '✓' : '·'} ${plugin.title || plugin.id}${plugin.error ? `：${plugin.error}` : ''}`));
+  openRight('上下文检查器', el('div', { class: 'ctx-inspector' },
+    card('当前 Agent',
+      el('div', { class: 'hint-line' }, `模式：${mode}`),
+      el('div', { class: 'hint-line' }, `后端：${agent.backend || 'llm'}`),
+      el('div', { class: 'hint-line' }, `模型：${agent.model?.model || sessionModel() || '默认'}`),
+      el('div', { class: 'hint-line' }, `沙箱：${agent.sandbox || 'workspace-write'}`)),
+    card('工具', el('div', { class: 'hint-line' }, `${(agent.tools?.include || []).join(' · ') || '未配置'}`)),
+    card('MCP', el('div', { class: 'hint-line' }, state.mcpTools.length ? state.mcpTools.map((item) => item.name).join(' · ') : '未连接')),
+    card('插件', ...pluginRows)));
+}
+
+function showSessionInfo() {
+  const session = state.sessions.find((item) => item.id === state.sessionId);
+  const messages = state.chat.nodes.filter((node) => node.kind === 'message').length;
+  const tools = state.chat.nodes.filter((node) => node.kind === 'tool').length;
+  const facts = [
+    `会话：${state.sessionId ?? '（未选中）'}`,
+    `标题：${session?.title || '—'}`,
+    `模型：${session?.model || '—'}`,
+    `创建时间：${session?.createdAt || '—'}`,
+    `消息节点：${messages}`,
+    `工具调用：${tools}`,
+    `待审批：${state.chat.approvals.length}`,
+    `运行状态：${state.chat.running ? '执行中' : '空闲'}`,
+  ];
+  openRight('会话信息', el('pre', { class: 'mono' }, facts.join('\n')));
+}
+
+const MENUS = {
+  session: {
+    label: '会话',
+    items: [
+      { label: '新建会话', shortcut: 'Ctrl+N', run: newSession },
+      { label: '刷新会话列表', run: () => loadSessions() },
+      { label: '会话信息', run: showSessionInfo },
+      { sep: true },
+      { label: '打开工作区', run: () => desktopCall('openWorkspace') },
+      { label: '打开日志', run: () => desktopCall('openLog') },
+    ],
+  },
+  edit: {
+    label: '编辑',
+    items: [
+      { label: '撤销', shortcut: 'Ctrl+Z', run: () => editAction('undo') },
+      { label: '重做', shortcut: 'Ctrl+Shift+Z', run: () => editAction('redo') },
+      { sep: true },
+      { label: '剪切', shortcut: 'Ctrl+X', run: () => editAction('cut') },
+      { label: '复制', shortcut: 'Ctrl+C', run: () => editAction('copy') },
+      { label: '粘贴', shortcut: 'Ctrl+V', run: () => editAction('paste') },
+      { sep: true },
+      { label: '全选', shortcut: 'Ctrl+A', run: () => editAction('selectAll') },
+    ],
+  },
+  app: {
+    label: '应用',
+    items: [
+      { label: '对话', run: () => go('chat') },
+      { label: '任务图', run: () => go('graph') },
+      { label: '运行视图', run: () => go('runs') },
+      { label: '配置台', run: () => go('editor') },
+      { sep: true },
+      { label: '打开工作区', run: () => desktopCall('openWorkspace') },
+      { label: '打开 profile 文件', run: () => desktopCall('openProfile') },
+      { label: '重启 agent 服务', run: () => desktopCall('restart') },
+      { label: '打开日志', run: () => desktopCall('openLog') },
+    ],
+  },
+  settings: {
+    label: '设置',
+    items: [
+      { label: '应用设置', shortcut: 'Ctrl+,', run: () => go('settings') },
+      { label: 'Agent 配置', run: () => go('editor') },
+      { label: '会话信息', run: showSessionInfo },
+      { sep: true },
+      { label: '关于 ChangZheng ADM', run: () => desktopCall('about') },
+    ],
+  },
+};
+
+function closeMenu() {
+  if (state.menuPanel) {
+    state.menuPanel.remove();
+    state.menuPanel = null;
+  }
+  for (const button of document.querySelectorAll('.tb-menu-btn[data-open="1"]')) button.removeAttribute('data-open');
+  state.menu = null;
+}
+
+function openMenu(key, anchor) {
+  closeMenu();
+  const menu = MENUS[key];
+  if (!menu || !anchor) return;
+  const rect = anchor.getBoundingClientRect();
+  const panel = el('div', {
+    class: 'tb-pop',
+    style: `left:${Math.round(rect.left)}px; top:${Math.round(rect.bottom + 6)}px`,
+  },
+    el('div', { class: 'tb-pop-label' }, menu.label),
+    ...menu.items.map((item) => item.sep
+      ? el('div', { class: 'tb-pop-sep' })
+      : el('button', {
+          class: 'tb-pop-item',
+          disabled: item.disabled ? '1' : null,
+          onclick: () => {
+            closeMenu();
+            item.run();
+          },
+        },
+        el('span', { class: 'tb-pop-text' }, item.label),
+        el('span', { class: 'tb-pop-key' }, item.shortcut || ''))));
+  document.body.append(panel);
+  anchor.setAttribute('data-open', '1');
+  state.menu = key;
+  state.menuPanel = panel;
+}
+
+function toggleMenu(key, anchor) {
+  if (state.menu === key) {
+    closeMenu();
+    return;
+  }
+  openMenu(key, anchor);
+}
+
+/* 自绘窗口按钮：DSH 的 caption 行右侧是原生 button 叠层，这里用同一几何自绘，行为一致且可测 */
+const ICON_PANEL = '<svg width="14" height="14" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M5.8 2.7v10.6" stroke="currentColor" stroke-width="1.1"/></svg>';
+const ICON_MIN = '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5.5h10" stroke="currentColor" stroke-width="1"/></svg>';
+const ICON_MAX = '<svg width="10" height="10" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg>';
+const ICON_RESTORE = '<svg width="10" height="10" viewBox="0 0 10 10"><rect x=".5" y="2.5" width="7" height="7" fill="none" stroke="currentColor"/><path d="M2.5 2.5V.5h7v7h-2" fill="none" stroke="currentColor"/></svg>';
+const ICON_CLOSE = '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M.7.7l8.6 8.6M9.3.7L.7 9.3" stroke="currentColor" stroke-width="1.1"/></svg>';
+
+function winButton(action, title, icon, id) {
+  return el('button', {
+    class: `tb-win${action === 'close' ? ' close' : ''}`,
+    id: id || null,
+    title,
+    html: icon,
+    onclick: () => controlWindow(action),
+  });
+}
+
+function applyMaximized(maximized) {
+  const button = document.getElementById('tb-max');
+  if (!button) return;
+  button.innerHTML = maximized ? ICON_RESTORE : ICON_MAX;
+  button.title = maximized ? '还原' : '最大化';
+}
+
+async function controlWindow(action) {
+  if (!window.adm || !window.adm.windowControl) return;
+  try {
+    const result = await window.adm.windowControl(action);
+    if (result && typeof result.maximized === 'boolean') applyMaximized(result.maximized);
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+function installTitlebar() {
+  document.body.classList.add('has-titlebar');
+  document.documentElement.dataset.admDesktop = '1';
+  const bar = el('header', {
+    id: 'titlebar',
+    class: 'titlebar',
+    ondblclick: () => controlWindow('maximize'),
+  },
+    el('button', { class: 'tb-icon', title: '收起/展开侧栏 (Ctrl+B)', html: ICON_PANEL, onclick: toggleSidebar }),
+    el('nav', { class: 'tb-menus' }, ...['session', 'app', 'edit', 'settings'].map((key) =>
+      el('button', {
+        class: 'tb-menu-btn',
+        'data-menu': key,
+        onclick: (event) => toggleMenu(key, event.currentTarget),
+      }, MENUS[key].label))),
+    el('div', { class: 'tb-title', id: 'tb-title' }, viewTitleText()),
+    el('div', { class: 'tb-window-controls' },
+      winButton('minimize', '最小化', ICON_MIN),
+      winButton('maximize', '最大化', ICON_MAX, 'tb-max'),
+      winButton('close', '关闭', ICON_CLOSE)),
+  );
+  document.body.prepend(bar);
+  document.addEventListener('click', (event) => {
+    if (!state.menu) return;
+    if (event.target.closest('#titlebar') || event.target.closest('.tb-pop')) return;
+    closeMenu();
+  });
+  if (window.adm.windowState) {
+    window.adm.windowState()
+      .then((snapshot) => applyMaximized(Boolean(snapshot && snapshot.maximized)))
+      .catch(() => {});
+  }
+  if (window.adm.onWindowMaximized) window.adm.onWindowMaximized(applyMaximized);
+}
+
+/* ---------------------------------- 设置（应用内） ---------------------------------- */
+
+const SETTINGS_SECTION_IDS = {
+  工作区: 'settings-general',
+  模型: 'settings-model',
+  Agent: 'settings-agent',
+  更新: 'settings-update',
+  关于: 'settings-about',
+};
+
+function settingsGroup(title, hint, rows) {
+  return el('section', { class: 'settings-group', id: SETTINGS_SECTION_IDS[title] || null },
+    el('div', { class: 'settings-head' },
+      el('h2', {}, title),
+      hint ? el('span', {}, hint) : null),
+    el('div', { class: 'settings-rows' }, ...rows));
+}
+
+function settingsRow(label, control, hint) {
+  return el('div', { class: 'settings-row' },
+    el('div', { class: 'settings-label' },
+      el('span', {}, label),
+      hint ? el('small', {}, hint) : null),
+    el('div', { class: 'settings-control' }, control));
+}
+
+function settingsSelect(options, value, onChange) {
+  const node = el('select', {},
+    ...options.map(([optionValue, label]) =>
+      el('option', { value: optionValue, selected: optionValue === value ? '1' : null }, label)));
+  node.addEventListener('change', () => onChange(node.value));
+  return node;
+}
+
+function settingsInput(value, onInput, options = {}) {
+  const node = el('input', {
+    type: options.type || 'text',
+    value: value === undefined || value === null ? '' : String(value),
+    class: options.mono === false ? null : 'mono',
+    placeholder: options.placeholder || '',
+    spellcheck: 'false',
+  });
+  node.addEventListener('input', () => onInput(node.value));
+  return node;
+}
+
+function loadDesktopSettings() {
+  if (state.settingsLoading || state.desktopConfig) return;
+  state.settingsLoading = true;
+  state.settingsError = null;
+  Promise.all([window.adm.getConfig(), window.adm.profileIds(), window.adm.versions()])
+    .then(([config, profiles, versions]) => {
+      state.desktopConfig = config;
+      state.desktopDraft = { ...config };
+      state.desktopProfiles = profiles;
+      state.desktopVersions = versions;
+    })
+    .catch((error) => {
+      state.settingsError = error && error.message ? error.message : String(error);
+    })
+    .finally(() => {
+      state.settingsLoading = false;
+      renderMain();
+    });
+}
+
+async function saveDesktopSettings() {
+  if (!window.adm || !state.desktopDraft) return;
+  const draft = { ...state.desktopDraft };
+  try {
+    toast('正在保存并重启 agent 服务…');
+    await window.adm.saveConfig(draft);
+    state.desktopConfig = null;
+    state.desktopDraft = null;
+    toast('已保存，服务正在重启');
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+function renderAppSettings() {
+  const wrap = el('div', { class: 'panel settings-panel' });
+  const inner = el('div', { class: 'panel-inner settings-inner' });
+  wrap.append(inner);
+
+  if (!window.adm) {
+    inner.append(el('div', { class: 'empty' }, '应用设置只在桌面端可用。浏览器里请直接编辑 profiles.json。'));
+    return wrap;
+  }
+  if (!state.desktopConfig) {
+    loadDesktopSettings();
+    inner.append(el('div', { class: 'empty' }, state.settingsError || '正在读取配置…'));
+    return wrap;
+  }
+
+  const draft = state.desktopDraft;
+  const versions = state.desktopVersions || {};
+
+  inner.append(el('div', { class: 'settings-hero' },
+    el('h1', {}, '设置'),
+    el('p', {}, '改完保存会重启 agent 服务；工作区里的会话、账本与 profile 都不会丢。')));
+
+  inner.append(settingsGroup('工作区', 'agent 的读写边界与数据落点', [
+    settingsRow('工作区目录', el('div', { class: 'settings-inline' },
+      settingsInput(draft.workspace, (value) => { draft.workspace = value; }),
+      el('button', { class: 'ghost-btn', onclick: async () => {
+        const picked = await window.adm.pickDirectory();
+        if (picked) { draft.workspace = picked; renderMain(); }
+      } }, '选择…')), '读写边界、.harness 与 profiles.json 都在这里'),
+    settingsRow('端口', settingsInput(draft.port ?? 0, (value) => { draft.port = Number(value) || 0; }, { type: 'number' }), '0 = 自动分配'),
+    settingsRow('Node 运行时', settingsInput(draft.nodePath || '', (value) => { draft.nodePath = value; }, { placeholder: '留空 = 使用 App 自带的 runtime/node.exe' }), '仅在自带运行时不可用时才需要指定'),
+  ]));
+
+  inner.append(settingsGroup('模型', '留空 API Key 时以离线 mock 模式运行', [
+    settingsRow('API Key', settingsInput(draft.apiKey || '', (value) => { draft.apiKey = value; }, { type: 'password' }),
+      draft.apiKey ? '会保存在本机配置里' : '当前为空：不联网，只验证界面与工具链路'),
+    settingsRow('Base URL', settingsInput(draft.baseUrl || '', (value) => { draft.baseUrl = value; })),
+    settingsRow('模型名', settingsInput(draft.model || '', (value) => { draft.model = value; }, { placeholder: '留空 = 用 profile 里的 model' })),
+  ]));
+
+  inner.append(settingsGroup('Agent', '模型、工具、边界与上下文在「Agent」页按模式配置', [
+    el('span', { class: 'hint-line' }, '不再使用 profiles.json / 默认 profile；每个模式一份 agent。'),
+  ]));
+
+  inner.append(settingsGroup('更新', '检查 latest.json，下载并通过 sha256 校验后覆盖安装', [
+    settingsRow('更新源', settingsInput(draft.updateFeed || '', (value) => { draft.updateFeed = value; }, { placeholder: 'https://…/latest.json 或本地路径' }), '留空 = 不自动检查'),
+    settingsRow('当前版本', el('div', { class: 'settings-kv' },
+      el('span', {}, `v${versions.app || '0.1.0'}`),
+      el('span', {}, '安装包与更新清单由 desktop/tools/build.mjs 生成'))),
+    settingsRow('操作', el('div', { class: 'settings-inline' },
+      el('button', { class: 'ghost-btn', onclick: async () => {
+        const result = await window.adm.checkUpdates();
+        const labels = {
+          current: '已是最新版本',
+          disabled: '还没有配置更新源',
+          installing: '正在安装更新',
+          downloaded: '安装包已下载',
+          declined: '已取消',
+          error: '检查更新失败',
+        };
+        toast(labels[result && result.status] || '检查完成', Boolean(result && result.status === 'error'));
+      } }, '检查更新'))),
+  ]));
+
+  inner.append(settingsGroup('关于', '', [
+    settingsRow('版本', el('div', { class: 'settings-kv' },
+      el('span', {}, `v${versions.app || '0.1.0'}`),
+      el('span', {}, `Electron ${versions.electron || '—'}`),
+      el('span', {}, `Chromium ${versions.chrome || '—'}`),
+      el('span', {}, `Node ${versions.node || '—'}`))),
+    settingsRow('工作区', el('div', { class: 'settings-kv' }, el('code', {}, versions.workspace || draft.workspace || '—'))),
+    settingsRow('工作区记录', el('div', { class: 'settings-kv' },
+      el('code', {}, state.workspace ? state.workspace.id : '—'),
+      el('span', {}, state.workspace ? state.workspace.path : '')), '会话 header 按这个 id 归属；换工作区请用 --workspace 重启'),
+    settingsRow('操作', el('div', { class: 'settings-inline' },
+      el('button', { class: 'ghost-btn', onclick: () => desktopCall('openWorkspace') }, '打开工作区'),
+      el('button', { class: 'ghost-btn', onclick: () => desktopCall('openLog') }, '打开日志'),
+      el('button', { class: 'ghost-btn', onclick: () => desktopCall('about') }, '关于'))),
+  ]));
+
+  inner.append(el('div', { class: 'settings-actions' },
+    el('button', { class: 'ghost-btn', onclick: () => { state.desktopConfig = null; state.desktopDraft = null; renderMain(); } }, '重新读取'),
+    el('span', { class: 'spacer' }),
+    el('button', { class: 'send-btn', onclick: saveDesktopSettings }, '保存并重启')));
+
+  return wrap;
+}
+
+
+
+async function boot() {
+  state.view = viewFromPath();
+  try {
+    state.pinnedSessions = JSON.parse(localStorage.getItem('mh.pinnedSessions') || '[]');
+    state.sessionRenames = JSON.parse(localStorage.getItem('mh.sessionRenames') || '{}');
+  } catch { /* 旧格式忽略 */ }
+  if (DESKTOP) installTitlebar();
+  // 背景图：桌面端走 adm-asset://；浏览器走本地 /assets/background.png
+  const backgroundUrl = DESKTOP && typeof window.adm?.assetUrl === 'function'
+    ? window.adm.assetUrl('background.png')
+    : '/assets/background.png';
+  document.documentElement?.style?.setProperty?.('--mh-bg-image', `url("${backgroundUrl}")`);
+  // 窄屏默认收起侧栏（DSH 的规则：<1024 自动收），否则三栏挤成一团
+  if (window.innerWidth && window.innerWidth <= 1024) {
+    state.collapsed = true;
+    $('#frame').dataset.sidebar = 'collapsed';
+  }
+  try {
+    const [catalog, env, modes, workspace, roles] = await Promise.all([
+      api('/api/tool-catalog'),
+      api('/api/env'),
+      api('/api/modes').catch(() => ({ modes: [], defaultMode: 'standard', models: [], defaultModel: '' })),
+      api('/api/workspace').catch(() => ({ workspace: null })),
+      api('/api/roles').catch(() => ({ roles: [] })),
+    ]);
+    state.catalog = catalog.tools;
+    state.mcpTools = catalog.mcp || [];
+    state.mcpSuggestions = catalog.suggestions || [];
+    state.env = env;
+    state.modes = modes.modes || [];
+    state.defaultMode = modes.defaultMode || 'standard';
+    state.newMode = state.defaultMode;
+    state.models = modes.models || (modes.defaultModel ? [modes.defaultModel] : []);
+    state.defaultModel = modes.defaultModel || state.models[0] || '';
+    state.profileIds = modes.profiles || [];
+    state.workspace = workspace.workspace || null;
+    state.roles = roles.roles || [];
+  } catch { /* 服务未就绪 */ }
+  try {
+    const p = await api('/api/plugins');
+    state.plugins = p.plugins || [];
+    state.pluginRoot = p.root || '';
+  } catch { /* 插件管理不可用 */ }
+  try {
+    const a = await api('/api/agents');
+    state.agents = a.agents || {};
+    state.agentsPath = a.path || '';
+    state.agentBackends = a.backends || [];
+  } catch { /* agent 配置不可用 */ }
+  try {
+    const prefs = await api('/api/session-prefs');
+    if (Array.isArray(prefs.pinned)) state.pinnedSessions = prefs.pinned;
+    if (prefs.renames && typeof prefs.renames === 'object') state.sessionRenames = prefs.renames;
+  } catch { /* 旧本地副本 */ }
+  try { await loadProfiles(); } catch { /* 没有 profile 文件 */ }
+  try { await loadSessions(); } catch { /* 忽略 */ }
+  try { await loadGraphs(); } catch { /* 忽略 */ }
+  try { await loadRuns(); } catch { /* 忽略 */ }
+  render();
+  applyViewport();
+  if (state.view === 'graph' && !state.graph && state.graphs[0]) {
+    // 直接打开 /graph 时载入最近的任务图，而不是先给一屏空白
+    try { await loadGraph(state.graphs[0].path); } catch { /* 忽略坏图 */ }
+  }
+  if (state.view === 'chat') {
+    const first = state.sessions[0];
+    if (first) openSession(first.id);
+  }
+}
+
+document.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
+    event.preventDefault();
+    toggleSidebar();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key === ',') {
+    event.preventDefault();
+    go('settings');
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    openPalette();
+    return;
+  }
+  if (DESKTOP && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
+    event.preventDefault();
+    newSession();
+    return;
+  }
+  if (event.key === 'Escape') {
+    closeMenu();
+    if (state.palette) closePalette();
+    closeRight();
+  }
+});
+
+document.querySelector('#scrim')?.addEventListener('click', () => {
+  state.collapsed = true;
+  $('#frame').dataset.sidebar = 'collapsed';
+  applyViewport();
+});
+
+window.addEventListener('resize', applyViewport);
+
+boot();
+
+

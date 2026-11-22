@@ -1,0 +1,8 @@
+node_modules/
+.harness/
+*.log
+dist/
+desktop/.cache/
+desktop/.stage/
+.desktop-demo/
+desktop/assets/

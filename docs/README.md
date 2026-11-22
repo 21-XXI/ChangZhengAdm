@@ -1,0 +1,38 @@
+# 文档索引
+
+当前版本：2026-11-22 · 223 个测试全绿 · 源码约 16,670 行。
+
+## 当前文档
+
+| 文档 | 内容 |
+|---|---|
+| [../README.md](../README.md) | 项目是什么、怎么跑 |
+| [architecture.md](architecture.md) | 内核/插件/数据流/任务图/配置 |
+| [plugins.md](plugins.md) | 插件清单、API、创建与维护 |
+| [agent-router.md](agent-router.md) | Codex / DSH / 自定义 CLI agent |
+| [ui.md](ui.md) | 视图、会话轨、输入区、上下文检查器 |
+| [development.md](development.md) | 测试、构建、提交检查 |
+| [../desktop/README.md](../desktop/README.md) | 桌面壳、运行期路径、打包 |
+
+## 历史归档
+
+`docs/archive/legacy-2026-11-22/` 保存已被当前实现取代的设计与审计：
+
+- `modes.md`：旧 profile/角色/三种模式说明；现已被 Agent 配置、动态节点 role 取代。
+- `audit.md`：M42 功能审计；含已删除的 profile/role 兼容层。
+- `milestones.md`：M19–M42 里程碑；历史记录，不再作为当前事实。
+- `architecture.md`：旧分层；现以内核 + 插件为准。
+- `ui.md`：旧五视图/profile 配置台；现以 Agent/插件/会话轨为准。
+
+另有更早归档：
+
+- [archive/plan-v1.md](archive/plan-v1.md)
+- [archive/2026-11-21-changzheng-adm.md](archive/2026-11-21-changzheng-adm.md)
+- [archive/agent-runs/](archive/agent-runs/)
+
+## 约定
+
+1. 当前事实只写在主文档；历史进 `archive/`。
+2. 测试数、行数标注口径。
+3. 未验证的结论明确写“未验证”。
+

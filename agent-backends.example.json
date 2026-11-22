@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "backends": {
+    "codex": {
+      "kind": "cli",
+      "command": "codex",
+      "args": [
+        "exec",
+        "--json",
+        "--skip-git-repo-check",
+        "--cd",
+        "{cwd}",
+        "--sandbox",
+        "{sandbox}",
+        "{prompt}"
+      ],
+      "output": "codex-jsonl",
+      "timeoutMs": 1200000
+    }
+  }
+}

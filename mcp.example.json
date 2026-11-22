@@ -1,0 +1,21 @@
+{
+  "$schema": "放置位置：<项目>/.harness/mcp.json，或启动时用 --mcp <path> 指定",
+  "servers": [
+    {
+      "name": "filesystem",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "prefix": "fs",
+      "approval": true,
+      "timeoutMs": 60000
+    },
+    {
+      "name": "git",
+      "command": "uvx",
+      "args": ["mcp-server-git", "--repository", "."],
+      "prefix": "git",
+      "approval": false,
+      "concurrencySafe": true
+    }
+  ]
+}

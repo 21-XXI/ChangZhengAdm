@@ -1,0 +1,10 @@
+{
+  "name": "changzheng-adm",
+  "productName": "ChangZheng ADM",
+  "version": "0.1.0",
+  "description": "ChangZheng ADM —— 本地编码 agent 的 Windows 桌面端",
+  "main": "main.js",
+  "author": "ChangZheng",
+  "license": "MIT",
+  "private": true
+}

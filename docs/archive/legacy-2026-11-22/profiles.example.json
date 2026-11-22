@@ -1,0 +1,147 @@
+{
+  "profiles": [
+    {
+      "id": "implement",
+      "name": "实现者",
+      "role": "implement",
+      "model": {
+        "provider": "deepseek",
+        "model": "deepseek-chat"
+      },
+      "tools": {
+        "include": [
+          "read",
+          "write",
+          "edit",
+          "glob",
+          "grep",
+          "pwsh",
+          "todo",
+          "exports"
+        ]
+      },
+      "scope": {
+        "read": [
+          "**"
+        ],
+        "write": [
+          "src/**",
+          "test/**",
+          "package.json",
+          "tsconfig.json"
+        ],
+        "deny": [
+          "**/.env",
+          "**/.git/**"
+        ]
+      },
+      "sandbox": "workspace-write",
+      "compaction": {
+        "thresholdRatio": 0.75,
+        "retainRatio": 0.16
+      },
+      "budget": {
+        "maxSteps": 40
+      },
+      "notes": "主线开发。拥有最宽的读权限，但写权限被限制在源码与配置。"
+    },
+    {
+      "id": "verify",
+      "name": "验证者",
+      "role": "verify",
+      "model": {
+        "provider": "deepseek",
+        "model": "deepseek-chat"
+      },
+      "tools": {
+        "include": [
+          "read",
+          "grep",
+          "write",
+          "pwsh",
+          "exports"
+        ]
+      },
+      "scope": {
+        "read": [
+          "src/**",
+          "test/**",
+          "package.json"
+        ],
+        "write": [
+          "verify/**"
+        ],
+        "deny": [
+          "**/.env"
+        ]
+      },
+      "sandbox": "workspace-write",
+      "budget": {
+        "maxSteps": 12
+      },
+      "notes": "只干一件事：把验证需求写成脚本（verify/ 下），跑它，返回结构化结果。不写源码、不做主观判断。"
+    },
+    {
+      "id": "review",
+      "name": "审核者",
+      "role": "review",
+      "model": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-5",
+        "apiKeyEnv": "ANTHROPIC_API_KEY"
+      },
+      "tools": {
+        "include": [
+          "read",
+          "grep",
+          "glob",
+          "exports"
+        ]
+      },
+      "scope": {
+        "read": [
+          "src/**",
+          "test/**"
+        ],
+        "write": []
+      },
+      "sandbox": "read-only",
+      "budget": {
+        "maxSteps": 20
+      },
+      "notes": "只读。故意换一个模型族，降低与实现者同源盲区。"
+    },
+    {
+      "id": "maintain",
+      "name": "脚本维护者",
+      "role": "maintain",
+      "model": {
+        "provider": "deepseek",
+        "model": "deepseek-chat"
+      },
+      "tools": {
+        "include": [
+          "read",
+          "grep",
+          "edit",
+          "pwsh"
+        ]
+      },
+      "scope": {
+        "read": [
+          "src/**",
+          "test/**",
+          "verify/**"
+        ],
+        "write": [
+          "verify/**"
+        ]
+      },
+      "sandbox": "workspace-write",
+      "budget": {
+        "maxSteps": 10
+      },
+      "notes": "定期合并/裁剪验证脚本：跑得更快、输出更短、断言与代码变更对齐。"
+    }
+  ]
+}
