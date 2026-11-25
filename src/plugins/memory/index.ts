@@ -11,6 +11,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HarnessPlugin, PluginContext } from '../../kernel/plugin/types.ts';
 import type { PromptSection } from '../../kernel/prompt/sections.ts';
@@ -41,8 +42,10 @@ export interface MemoryPluginConfig {
   /** 仅用于记录与抽取，不参与筛选 */
   model?: string;
   sandbox?: string;
-  /** rules=只用规则；llm=优先模型；auto=有可用后端就用模型（缺省） */
+  /** rules=只用规则；llm=优先模型；auto=有可用后端时用模型（仍需 modelLearning 批准） */
   extract?: 'auto' | 'rules' | 'llm';
+  /** 归档学习是否允许消耗模型 token；缺省 false，需要用户在 Web/配置里显式批准 */
+  modelLearning?: boolean;
   /** Capsule 字符预算，默认 6000（≈1.5k token） */
   capsuleChars?: number;
   /** 晋升闸阈值覆盖（默认见 docs/memory-rl.md §5） */
@@ -103,6 +106,23 @@ export default {
     const options = config as MemoryPluginConfig;
     const cwd = options.cwd ?? process.env.HARNESS_WORKSPACE ?? process.cwd();
     const root = join(cwd, '.harness', 'memory');
+    const settingsFile = join(root, 'settings.json');
+
+    /** 归档学习的 token 批准状态：文件优先，其次插件配置；缺省拒绝 */
+    const readLearningSettings = (): boolean | null => {
+      try {
+        const parsed = JSON.parse(readFileSync(settingsFile, 'utf8')) as { modelLearning?: unknown };
+        return typeof parsed.modelLearning === 'boolean' ? parsed.modelLearning : null;
+      } catch {
+        return null;
+      }
+    };
+    const writeLearningSettings = (value: boolean): void => {
+      mkdirSync(root, { recursive: true });
+      writeFileSync(settingsFile, `${JSON.stringify({ modelLearning: value }, null, 2)}\n`, 'utf8');
+    };
+    const modelLearningAllowed = (): boolean => readLearningSettings() ?? options.modelLearning === true;
+
     const store = new MemoryStore({ root });
     const lessons = new LessonStore({ root });
     ctx.provide('memory.store', store);
@@ -124,8 +144,10 @@ export default {
     let modelAdapter: LlmLike | null = null;
     const extractMode = options.extract ?? 'auto';
 
-    const tryModel = (): LlmLike | null => {
+    const tryModel = (force = false): LlmLike | null => {
       if (extractMode === 'rules' || !llmFactory) return null;
+      // 后台归档学习必须经用户批准；显式生成（force=true）由 API 的 confirmToken 把关
+      if (!force && !modelLearningAllowed()) return null;
       if (modelAdapter) return modelAdapter;
       try {
         modelAdapter = llmFactory({ mock: false });
@@ -134,6 +156,9 @@ export default {
         return null; // 没有 key：安静退回规则
       }
     };
+    if (extractMode !== 'rules' && !modelLearningAllowed()) {
+      ctx.log('归档学习：模型提炼未启用（需要用户批准 token；Web 记忆页可开启）');
+    }
 
     const learn = (episode: Episode): void => {
       try {
@@ -313,7 +338,7 @@ export default {
           workspace: cwd,
           memoryRoot: root,
           model: options.model,
-          llm: tryModel(),
+          llm: tryModel(true),
         };
         if (kind === 'tool-plugin') return generateToolCandidate(deps);
         return deps.model && deps.llm ? generatePromptCandidatesWithModel(deps) : generatePromptCandidates(deps);
@@ -403,6 +428,46 @@ export default {
           chars: capsule.chars,
           entries: capsule.entries.map((entry) => ({ lessonId: entry.lesson.lessonId, score: Math.round(entry.score * 1000) / 1000 })),
         });
+      },
+    });
+
+    /* ----------------------------- 归档学习设置 ----------------------------- */
+
+    ctx.web.route({
+      method: 'GET',
+      path: '/api/memory/settings',
+      handler: (_request, response) => {
+        sendJson(response as ServerResponse, 200, {
+          modelLearning: modelLearningAllowed(),
+          extractMode,
+          model: options.model ?? null,
+          llmAvailable: Boolean(llmFactory),
+        });
+      },
+    });
+
+    ctx.web.route({
+      method: 'POST',
+      path: '/api/memory/settings',
+      handler: async (request, response) => {
+        const req = request as IncomingMessage;
+        const res = response as ServerResponse;
+        try {
+          const body = await readJsonBody(req);
+          if (typeof body.modelLearning !== 'boolean') {
+            return sendJson(res, 400, { error: 'modelLearning 必须是布尔值' });
+          }
+          if (body.modelLearning && body.confirmToken !== true) {
+            return sendJson(res, 409, {
+              code: 'TOKEN_APPROVAL_REQUIRED',
+              error: '开启归档学习会调用模型、消耗 token；确认后带 confirmToken: true 重试',
+            });
+          }
+          writeLearningSettings(body.modelLearning);
+          sendJson(res, 200, { modelLearning: body.modelLearning, extractMode });
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
       },
     });
 
@@ -549,6 +614,13 @@ export default {
         try {
           const body = await readJsonBody(req);
           const kind = typeof body.kind === 'string' ? body.kind : 'prompt';
+          // 生成候选会让模型看失败簇/写补丁，消耗 token：必须由用户显式确认
+          if (body.confirmToken !== true) {
+            return sendJson(res, 409, {
+              code: 'TOKEN_APPROVAL_REQUIRED',
+              error: '生成候选会调用模型、消耗 token；确认后带 confirmToken: true 重试',
+            });
+          }
           const result = await gate.generate(kind);
           sendJson(res, 200, result);
         } catch (error) {

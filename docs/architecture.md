@@ -20,6 +20,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `tools/` | 工具注册、pipeline、并发执行 |
 | `prompt/sections.ts` | 稳定系统提示词 |
 | `prompt/project.ts` | 项目约定（`AGENTS.md` / `.harness/instructions.md`）读取与截断 |
+| `mode-resolve.ts` | 内建模式 + 插件注册模式的合并视图（label/prompt/addsTools） |
 | `workspace.ts` / `scope.ts` / `path.ts` | DSH 式工作区与读写边界 |
 | `approvals.ts` / `permissions.ts` / `settings.ts` | 审批、权限、会话设置 |
 | `compact.ts` / `tokens.ts` | 上下文压力与压缩 |

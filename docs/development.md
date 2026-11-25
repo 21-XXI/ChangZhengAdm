@@ -13,7 +13,7 @@ $node = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependenci
 & $node --test --test-isolation=none test/*.test.ts
 ```
 
-当前：**268 个测试全绿**。
+当前：**274 个测试全绿**。
 
 ## 本地运行
 

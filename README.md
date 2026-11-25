@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **268 个测试全绿**
-- 源码约 **19,513 行**（TS 14,894 + 前端 4,619）
-- 测试约 **7,299 行**
+- **274 个测试全绿**
+- 源码约 **19,720 行**（TS 15,067 + 前端 4,653）
+- 测试约 **7,415 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -46,9 +46,10 @@ src/plugins/web/          HTTP/SSE、Web UI、插件页、Agent 页
 src/plugins/agent-router/ Codex / DSH / 自定义 CLI agent
 src/plugins/mode-ptc/     用户级 PTC 模式插件
 src/plugins/mode-long-horizon/ 用户级长程模式插件
+src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰度）
 ```
 
-根 `plugins.json` 是内置清单；`.harness/plugins.json` 按 id 覆盖。基础插件带 `required: true`，不可禁用；用户插件可独立开关。
+根 `plugins.json` 是内置清单；`.harness/plugins.json` 按 id 覆盖。原生插件（`core`、`workflow`、`mcp`、`web`、`memory`）带 `required: true`，不可禁用；其余插件可独立开关。模式插件注册后经 `mode-resolve` 合并：`label`、`prompt`、`addsTools` 都会在运行时生效。
 
 ## 配置
 
@@ -59,6 +60,7 @@ src/plugins/mode-long-horizon/ 用户级长程模式插件
 | `.harness/plugins.json` | 用户插件与覆盖 |
 | `.harness/session-prefs.json` | 会话置顶 / 重命名 |
 | `.harness/approvals.json` | 审批白名单（总是允许的命令/路径） |
+| `.harness/memory/settings.json` | 归档学习是否允许消耗模型 token（默认关闭） |
 | `.harness/instructions.md`（或根 `AGENTS.md`） | 项目约定，注入系统提示词的稳定段 |
 | `.harness/sessions/` | 会话 JSONL |
 | `.harness/runs/` | 运行账本 |
@@ -84,6 +86,7 @@ src/plugins/mode-long-horizon/ 用户级长程模式插件
 - 输入区两行：模式/模型/工作区/Agent；权限/推理
 - 右侧统一上下文检查器：Agent、工具、MCP、插件状态
 - 插件页：基础锁定、用户开关、创建插件、编辑入口、卸载、加载失败原因
+- 记忆页：Episode/Lesson 浏览、门控与灰度、归档学习 token 开关（模型提炼需确认）
 - Agent 页：三模式配置；外部 agent 写权限
 
 ## 文档

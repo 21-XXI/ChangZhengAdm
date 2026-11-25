@@ -26,6 +26,7 @@ import type { McpToolInfo } from '../plugins/mcp/registry.ts';
 import { buildSystemPrompt } from '../kernel/prompt/sections.ts';
 import type { PromptSection } from '../kernel/prompt/sections.ts';
 import { readProjectInstructions } from '../kernel/prompt/project.ts';
+import { mergeRuntimeModes } from '../kernel/mode-resolve.ts';
 import { repairSession } from '../kernel/repair.ts';
 import { SandboxManager } from '../plugins/core/sandbox/manager.ts';
 import type { SandboxMode, SandboxPolicy } from '../plugins/core/sandbox/types.ts';
@@ -93,6 +94,8 @@ interface Options {
   modeExplicit: boolean;
   maxSteps: number;
   denyExec: boolean;
+  /** 允许归档学习调用模型（会消耗 token；等价于在 Web 记忆页批准） */
+  memoryLearning: boolean;
   compaction: CompactionConfig;
   mcpConfig?: string;
   sandboxMode: SandboxMode;
@@ -128,6 +131,7 @@ function printHelp(): void {
                             （task_plan/task_run）；ptc=一段程序里批量调工具
   --max-steps <n>           单轮最大步数，默认 50
   --deny-exec               自动拒绝所有需要批准的操作（headless 下本来就是拒绝）
+  --memory-model-learning   允许归档学习调用模型（会消耗 token；默认只用规则）
   --context-window <n>      上下文窗口大小，默认 64000
   --no-compact              关闭自动压缩
   --mcp <path>              MCP 服务配置文件（默认自动读 <cwd>/.harness/mcp.json）
@@ -171,6 +175,7 @@ function parseArgs(argv: string[]): Options {
     modeExplicit: false,
     maxSteps: 50,
     denyExec: false,
+    memoryLearning: false,
     benchBudget: 240,
     sandboxMode: (process.env.HARNESS_SANDBOX as SandboxMode) ?? 'workspace-write',
     serve: false,
@@ -348,6 +353,7 @@ async function main(): Promise<void> {
     if (entry.manifest.id === 'memory') {
       entry.manifest.config = {
         ...(entry.manifest.config ?? {}),
+        ...(options.memoryLearning ? { modelLearning: true } : {}),
         cwd: options.cwd,
         model: options.model,
         sandbox: options.sandboxMode,
@@ -385,6 +391,15 @@ async function main(): Promise<void> {
   const registeredModes = [...pluginHost.state.modes.values()];
   const availableModeSpecs = [NATIVE_STANDARD_MODE, ...registeredModes];
   const availableModeIds = new Set(availableModeSpecs.map((mode) => mode.id));
+  // 插件注册的模式以前只进了 catalog，label/prompt/addsTools 没接上；这里统一成运行时视图
+  const modeViews = mergeRuntimeModes(modes.list(), registeredModes);
+  const modeViewById = new Map(modeViews.map((view) => [view.id, view]));
+  const modeLabelFor = (id?: string): string => (id ? modeViewById.get(id)?.label : undefined) ?? modes.label(id);
+  const modeSectionsFor = (id: string): PromptSection[] => {
+    const view = modeViewById.get(id);
+    if (view && view.prompt.trim()) return [{ name: `mode-${id}`, order: 5, text: view.prompt }];
+    return modes.sections(id);
+  };
   if (!toolsBuild || !llmCreate || !sandboxCreate || !agentServices) {
     throw new HarnessError(
       'PLUGIN_MISSING',
@@ -413,8 +428,8 @@ async function main(): Promise<void> {
   }
   const modeRuntime = {
     catalog: () => availableModeSpecs,
-    label: (mode?: string) => modes.label(mode),
-    sections: (mode: string) => modes.sections(mode),
+    label: (mode?: string) => modeLabelFor(mode),
+    sections: (mode: string) => modeSectionsFor(mode),
     parse: (raw?: string, fallback = 'standard') => (raw && availableModeIds.has(raw) ? raw : fallback),
     require: (raw: string) => {
       if (!availableModeIds.has(raw)) throw new HarnessError('MODE_UNKNOWN', `模式插件未提供：${raw}`);
@@ -440,14 +455,14 @@ async function main(): Promise<void> {
     if (options.modeExplicit && recordedMode && recordedMode !== options.mode) {
       throw new HarnessError(
         'MODE_MISMATCH',
-        `会话 ${session.id} 是 ${modes.label(recordedMode)}；换模式请新建会话（或去掉 --mode 沿用原模式）`,
+        `会话 ${session.id} 是 ${modeLabelFor(recordedMode)}；换模式请新建会话（或去掉 --mode 沿用原模式）`,
       );
     }
     options.mode = modes.parse(recordedMode, options.mode);
   }
 
   console.log(`工作区：${describeWorkspace(workspace)}`);
-  console.log(`模式：${modes.label(options.mode)}（${options.mode}）`);
+  console.log(`模式：${modeLabelFor(options.mode)}（${options.mode}）`);
 
   // 续跑前先修中断痕迹：未配对工具调用会让下一次请求直接 400
   if (options.resume) {
@@ -483,7 +498,12 @@ async function main(): Promise<void> {
   const buildSessionRegistry = (mode: string, profile: HarnessProfile = defaultProfile): ToolRegistry => {
     const table = new ToolRegistry();
     const seen = new Set<string>();
-    const profileTools = toolsBuild(profile, { sandbox, sandboxPolicy: sandboxPolicyFor(profile) });
+    // 模式可以追加工具（例如 ptc）；ptc 由下面的特例处理，避免重复构造
+    const modeTools = (modeViewById.get(mode)?.addsTools ?? []).filter((id) => id !== 'ptc') as HarnessProfile['tools']['include'];
+    const toolProfile = modeTools.length
+      ? { ...profile, tools: { include: [...new Set([...profile.tools.include, ...modeTools])] } }
+      : profile;
+    const profileTools = toolsBuild(toolProfile, { sandbox, sandboxPolicy: sandboxPolicyFor(toolProfile) });
     for (const tool of [...profileTools, ...mcpRegistry.list()]) {
       if (seen.has(tool.name)) continue; // MCP 与内置重名时内置优先
       seen.add(tool.name);
@@ -580,7 +600,7 @@ async function main(): Promise<void> {
         envText: renderProjectEnv(projectEnv),
         // 默认 agent 不注入角色说明；角色由系统提示词/模式段定义
         extraSections: [
-          ...modes.sections(mode),
+          ...modeSectionsFor(mode),
           ...(projectInstructions ? [{ name: 'project-instructions', order: 40, text: projectInstructions }] : []),
           ...policySections,
         ],

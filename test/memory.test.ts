@@ -265,10 +265,10 @@ test('Episode：会话轮次按事件累计工具/测试/token，turn/end 收尾
 
 /* --------------------------------- 插件 --------------------------------- */
 
-function stubContext() {
+function stubContext(extraServices: Record<string, unknown> = {}) {
   const routes: Array<{ method: string; path: string; handler: (req: unknown, res: unknown) => void }> = [];
   const listeners = new Map<string, Array<(event: { type: string; data: unknown }) => void>>();
-  const services = new Map<string, unknown>();
+  const services = new Map<string, unknown>(Object.entries(extraServices));
   const ctx = {
     id: 'memory',
     config: {},
@@ -888,7 +888,7 @@ test('插件：generate 服务（无模型时工具生成明确跳过）与批�
   const generateRoute = routes.find((item) => item.path === '/api/gate/generate' && item.method === 'POST');
   assert.ok(generateRoute, '应注册 POST /api/gate/generate');
   const genRes = mkRes();
-  await generateRoute!.handler(fakeReq('/api/gate/generate', { kind: 'tool-plugin' }), genRes);
+  await generateRoute!.handler(fakeReq('/api/gate/generate', { kind: 'tool-plugin', confirmToken: true }), genRes);
   assert.equal(genRes.statusCode, 200);
   assert.ok(JSON.parse(genRes.body).skipped.join('').includes('需要模型后端'));
 
@@ -1071,4 +1071,76 @@ test('插件：灰度服务的会话级 specFor 与转正/回滚路由', async (
   assert.equal(promoted.statusCode, 200);
   assert.equal(gate.canary(), null);
   assert.equal(gate.current().policyId, JSON.parse(promoted.body).policy.policyId);
+});
+
+/* ----------------------------- 归档学习 token 审批 ----------------------------- */
+
+test('归档学习设置：默认关闭；开启必须带 confirmToken，关闭不需要', async () => {
+  const dir = tempRoot();
+  const { ctx, routes } = stubContext();
+  memoryPlugin.setup(ctx as never, { cwd: dir, model: 'mock' });
+  const route = (method: string, path: string) => routes.find((item) => item.path === path && item.method === method)!;
+
+  const initial = mkRes();
+  await route('GET', '/api/memory/settings').handler(fakeReq('/api/memory/settings'), initial);
+  assert.equal(JSON.parse(initial.body).modelLearning, false, '默认不允许花 token');
+
+  const denied = mkRes();
+  await route('POST', '/api/memory/settings').handler(
+    fakeReq('/api/memory/settings', { modelLearning: true }),
+    denied,
+  );
+  assert.equal(denied.statusCode, 409);
+  assert.equal(JSON.parse(denied.body).code, 'TOKEN_APPROVAL_REQUIRED');
+
+  const approved = mkRes();
+  await route('POST', '/api/memory/settings').handler(
+    fakeReq('/api/memory/settings', { modelLearning: true, confirmToken: true }),
+    approved,
+  );
+  assert.equal(approved.statusCode, 200);
+  const after = mkRes();
+  await route('GET', '/api/memory/settings').handler(fakeReq('/api/memory/settings'), after);
+  assert.equal(JSON.parse(after.body).modelLearning, true, '批准后要持久化');
+
+  const disabled = mkRes();
+  await route('POST', '/api/memory/settings').handler(
+    fakeReq('/api/memory/settings', { modelLearning: false }),
+    disabled,
+  );
+  assert.equal(disabled.statusCode, 200, '关闭不应再要确认');
+});
+
+test('生成候选：没有 confirmToken 直接 409；确认后恢复', async () => {
+  const dir = tempRoot();
+  const { ctx, routes } = stubContext();
+  memoryPlugin.setup(ctx as never, { cwd: dir, model: 'mock' });
+  const route = routes.find((item) => item.path === '/api/gate/generate')!;
+
+  const denied = mkRes();
+  await route.handler(fakeReq('/api/gate/generate', { kind: 'prompt' }), denied);
+  assert.equal(denied.statusCode, 409);
+  assert.equal(JSON.parse(denied.body).code, 'TOKEN_APPROVAL_REQUIRED');
+
+  const approved = mkRes();
+  await route.handler(fakeReq('/api/gate/generate', { kind: 'prompt', confirmToken: true }), approved);
+  assert.equal(approved.statusCode, 200);
+});
+
+test('归档学习：未批准时后台不会创建模型适配器', async () => {
+  const dir = tempRoot();
+  let factoryCalls = 0;
+  const { ctx, listeners } = stubContext({
+    'llm.create': () => {
+      factoryCalls += 1;
+      return new MockAdapter(() => []);
+    },
+  });
+  memoryPlugin.setup(ctx as never, { cwd: dir, model: 'mock', extract: 'auto' });
+
+  emit(listeners, 'session:event', { sessionId: 's1', mode: 'standard', type: 'turn/start', data: { turn: 1 } });
+  emit(listeners, 'session:event', { sessionId: 's1', type: 'user/message', data: { content: '修缓存' } });
+  emit(listeners, 'session:event', { sessionId: 's1', type: 'turn/end', data: { reason: { kind: 'complete' } } });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(factoryCalls, 0, '没批准就不能调用模型');
 });

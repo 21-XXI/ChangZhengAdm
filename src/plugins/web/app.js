@@ -478,6 +478,8 @@ const state = {
   memory: null,
   memoryError: null,
   memoryLoading: false,
+  /** 归档学习设置（模型 token 是否已批准） */
+  memorySettings: null,
   /** 审批白名单（服务端持久化） */
   approvalRules: [],
 };
@@ -2920,11 +2922,13 @@ async function loadMemory() {
   state.memoryLoading = true;
   state.memoryError = null;
   try {
-    const [episodes, lessons, gate] = await Promise.all([
+    const [episodes, lessons, gate, settings] = await Promise.all([
       api('/api/memory/episodes?limit=100'),
       api('/api/memory/lessons?limit=50').catch(() => ({ lessons: [], total: 0 })),
       api('/api/gate').catch(() => null),
+      api('/api/memory/settings').catch(() => null),
     ]);
+    state.memorySettings = settings;
     state.memory = {
       episodes: Array.isArray(episodes.episodes) ? episodes.episodes : [],
       summary: episodes.summary ?? null,
@@ -2968,6 +2972,35 @@ function memoryDetail(episode) {
   return body;
 }
 
+function confirmModelTokens(message) {
+  return typeof window.confirm === 'function' ? window.confirm(message) : true;
+}
+
+function memoryLearningSection() {
+  const settings = state.memorySettings;
+  if (!settings) return el('div', {});
+  const enabled = settings.modelLearning === true;
+  return el('div', { class: 'settings-group', style: 'margin:8px 0 12px' },
+    el('div', { class: 'settings-head' },
+      el('h2', {}, '归档学习'),
+      el('span', { class: 'chip', 'data-tone': enabled ? 'accent' : null }, enabled ? '允许模型 token' : '仅规则（不花 token）')),
+    el('div', { class: 'hint-line' }, 'Episode 归档与规则抽取不花 token；开启后后台提炼会用模型补经验，随时可关。'),
+    el('div', { class: 'form-row' },
+      el('button', {
+        class: enabled ? 'ghost-btn' : 'send-btn',
+        onclick: async () => {
+          const next = !enabled;
+          if (next && !confirmModelTokens('开启后归档学习会调用模型、消耗 token，确认开启？')) return;
+          try {
+            await api('/api/memory/settings', { method: 'POST', body: { modelLearning: next, confirmToken: next } });
+            await loadMemory();
+            toast(next ? '已允许归档学习使用模型 token' : '已关闭模型归档学习');
+          } catch (error) { toast(error && error.message ? error.message : String(error), true); }
+        },
+      }, enabled ? '关闭模型学习' : '允许模型学习（消耗 token）'),
+      settings.llmAvailable === false ? el('span', { class: 'hint-line' }, '当前后端不可用（没有 API key）') : null));
+}
+
 function renderMemory() {
   const wrap = el('div', { class: 'panel' });
   const inner = el('div', { class: 'panel-inner settings-inner' });
@@ -2992,7 +3025,8 @@ function renderMemory() {
   };
   inner.append(el('div', { class: 'settings-hero' },
     el('h1', {}, '记忆库'),
-    el('p', {}, '事件化的经验库：只追加、哈希链、逐条 fsync；这里只读，门控与工具自迭代在后续阶段接入。')));
+    el('p', {}, '事件化的经验库：只追加、哈希链、逐条 fsync；规则学习免费，模型学习需要你批准 token。')));
+  inner.append(memoryLearningSection());
   inner.append(el('div', { class: 'form-row' },
     el('span', { class: 'chip' }, `Episode ${summary.total}`),
     el('span', { class: 'chip', 'data-tone': 'accent' }, `强证据 ${summary.strong}`),
@@ -3107,15 +3141,17 @@ function renderGateSection() {
 
   section.append(el('div', { class: 'form-row', style: 'margin:8px 0 4px' },
     el('button', { class: 'ghost-btn', onclick: async () => {
+      if (!confirmModelTokens('从失败簇生成候选会调用模型、消耗 token，继续？')) return;
       try {
-        const result = await gatePost('/api/gate/generate', { kind: 'prompt' });
+        const result = await gatePost('/api/gate/generate', { kind: 'prompt', confirmToken: true });
         await loadMemory();
         toast(result.created?.length ? `生成了 ${result.created.length} 条候选` : `没有生成：${(result.skipped ?? []).join('；')}`, !result.created?.length);
       } catch (error) { toast(error.message, true); }
     } }, '从失败簇生成候选'),
     el('button', { class: 'ghost-btn', onclick: async () => {
+      if (!confirmModelTokens('生成工具插件会调用模型、消耗 token，继续？')) return;
       try {
-        const result = await gatePost('/api/gate/generate', { kind: 'tool-plugin' });
+        const result = await gatePost('/api/gate/generate', { kind: 'tool-plugin', confirmToken: true });
         await loadMemory();
         toast(result.created?.length ? `生成了工具插件候选：${result.created[0].artifact?.pluginId ?? ''}` : `没有生成：${(result.skipped ?? []).join('；')}`, !result.created?.length);
       } catch (error) { toast(error.message, true); }

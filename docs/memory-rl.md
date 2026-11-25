@@ -1,6 +1,6 @@
 # 记忆与自我迭代：事件记忆库 + RL 门控
 
-> 状态：**P0–P4 已实现**（268 测试全绿）。取代此前的 `profiles.json` 时代记忆概念。
+> 状态：**P0–P4 已实现**（274 测试全绿），memory 为原生插件。取代此前的 `profiles.json` 时代记忆概念。
 
 ## 0. 一句话
 
@@ -364,7 +364,24 @@ P0 的口径：
 P1 的口径：
 
 - 抽取在 `turn/end` / `run-end` 后同步做规则、异步做模型；Episode 已落盘，模型慢或挂掉不影响会话。
-- `memory_*` 工具只在 memory 插件启用时出现；禁用插件后工具与注入一起消失（effect 卸载）。
+- `memory_*` 工具只在 memory 原生插件启用时出现（原生插件不可禁用，故始终可用）。
 - 端到端已验证：先种一条经验，再用 CLI 跑同类任务，session JSONL 的第 3 条事件（首个 user 之前）就是 Capsule。
+
+## 18. 原生插件与 token 审批（2026-11-26）
+
+memory 现在是根 `plugins.json` 里的**原生插件**（`required: true`）：随 harness 启动加载，不能从插件页禁用，也不依赖用户安装。
+
+归档学习的成本边界：
+
+| 操作 | 是否花 token | 批准方式 |
+|---|---|---|
+| Episode 落盘、规则抽取、Capsule 注入 | 否 | 无需批准 |
+| 后台模型提炼 Lesson | 是 | 记忆页开关 / `--memory-model-learning` / 配置 `modelLearning: true` |
+| `POST /api/gate/generate`（prompt / 工具插件候选） | 是 | 请求体 `confirmToken: true`，否则 409 `TOKEN_APPROVAL_REQUIRED` |
+
+批准状态落在 `<workspace>/.harness/memory/settings.json`（`{"modelLearning":true|false}`），优先级高于插件配置；`GET/POST /api/memory/settings` 读写，关闭不需要确认。
+
+默认 `extract: "auto"` 只代表“有后端时可用模型”，实际调用前仍要 `modelLearning` 批准——默认 false，所以开箱不花 token。
+
 
 

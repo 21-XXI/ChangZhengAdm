@@ -56,8 +56,9 @@
     {
       "id": "memory",
       "title": "记忆与门控",
-      "description": "把会话/运行压成 Episode：客观奖励、哈希链持久化；门控与工具自迭代在此之上",
-      "entry": "src/plugins/memory/index.ts"
+      "description": "原生插件：把会话/运行压成 Episode：客观奖励、哈希链持久化；门控与工具自迭代在此之上",
+      "entry": "src/plugins/memory/index.ts",
+      "required": true
     }
   ]
 }

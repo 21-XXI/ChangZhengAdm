@@ -4,7 +4,7 @@
 
 - 根 `plugins.json`：内置清单。
 - `.harness/plugins.json`：工作区覆盖，按 id 合并；`config` 浅合并，入口相对 `.harness`，越界拒绝。
-- 基础插件 `required: true`：`core`、`workflow`、`mcp`、`web`，不可禁用。
+- 基础插件 `required: true`：`core`、`workflow`、`mcp`、`web`、`memory`，不可禁用。
 - 用户插件：`agent-router`、`mode-ptc`、`mode-long-horizon`，可独立启停。
 
 ## 当前内置插件
@@ -18,7 +18,7 @@
 | `agent-router` | Codex / DSH / 自定义 CLI agent |
 | `mode-ptc` | PTC 模式 |
 | `mode-long-horizon` | 长程模式 |
-| `memory` | 事件记忆库：Episode / Lesson / Capsule / 门控、自动候选、工具插件生成、灰度与自动回滚（[memory-rl.md](memory-rl.md)） |
+| `memory` | **原生**事件记忆库：Episode / Lesson / Capsule / 门控、自动候选、工具插件生成、灰度与自动回滚（[memory-rl.md](memory-rl.md)） |
 
 ## 插件 API
 
@@ -41,6 +41,27 @@ export default {
 - 注册必须挂 effect；禁用/卸载自动撤销。
 - 依赖通过 `requires` 声明；缺失/循环报错。
 - 基础插件加载失败导致启动失败；用户插件失败只记录状态，harness 继续启动。
+
+## 模式插件（mode）
+
+模式插件就是注册 `ctx.modes.register({ id, label, badge, prompt, addsTools, ... })` 的普通插件（`mode-ptc` / `mode-long-horizon` 是内置示例；插件页也能直接创建 `kind: mode`）。
+
+运行期行为：
+
+- **可用性**：`standard` 永远可用；其余模式只有插件注册后才出现在 `--mode` / Web 模式列表里，禁用插件即消失。
+- **label / prompt**：`src/kernel/mode-resolve.ts` 合并内建与插件模式；插件同 id 覆盖内建，`prompt` 作为 order=5 的提示词段注入稳定前缀。
+- **addsTools**：模式声明的增量工具会并进该模式会话的工具表（`ptc` 由运行时特例构造，避免重复）。
+- 插件改动需要**重启服务**才生效；`/api/modes` 的 catalog 直接来自注册结果。
+
+## 记忆作为原生插件
+
+`memory` 在根 `plugins.json` 里带 `required: true`，属于 harness 自带能力：不能禁用、不需要用户安装，配置由 composition root 注入（工作区、模型、沙箱）。
+
+归档学习（Episode → Lesson / 候选生成）分两档：
+
+- 规则抽取始终可用、**不消耗 token**；
+- 模型提炼默认关闭，需要用户批准：Web 记忆页的「允许模型学习」，或 CLI `--memory-model-learning`，或 `.harness/plugins.json` 里 `memory` 的 `modelLearning: true`。
+- `POST /api/gate/generate` 必须带 `confirmToken: true`，否则返回 409 `TOKEN_APPROVAL_REQUIRED`。
 
 ## 插件页
 

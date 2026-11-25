@@ -10,7 +10,7 @@
 | Agent | `/editor` | 标准 / PTC / 长程三 tab |
 | 设置 | `/settings` | 桌面端应用设置 |
 | 插件 | `/plugins` | 开关、创建、编辑、加载状态 |
-| 记忆 | `/memory` | Episode / Lesson 只读视图、Capsule 预览、门控、自动生成、灰度与插件安装 |
+| 记忆 | `/memory` | Episode / Lesson 只读视图、Capsule 预览、门控、自动生成、灰度与插件安装、归档学习 token 开关 |
 
 ## 交互
 

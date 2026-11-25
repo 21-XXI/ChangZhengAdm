@@ -32,6 +32,10 @@
   "kernel/loop.ts": [
     "runTurn"
   ],
+  "kernel/mode-resolve.ts": [
+    "mergeRuntimeModes",
+    "runtimeModeView"
+  ],
   "kernel/path.ts": [
     "resolveInsideWorkspace"
   ],
