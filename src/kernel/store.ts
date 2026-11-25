@@ -19,7 +19,9 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
+  statSync,
   truncateSync,
   writeFileSync,
   writeSync,
@@ -42,14 +44,33 @@ export interface ReadResult {
 
 export class SessionStore {
   readonly dir: string;
+  private segmentBytes: number;
 
-  constructor(dir: string) {
+  constructor(dir: string, options: { segmentBytes?: number } = {}) {
     this.dir = dir;
+    this.segmentBytes = Math.max(
+      1024,
+      options.segmentBytes ?? Number(process.env.HARNESS_SESSION_SEGMENT_BYTES ?? 8 * 1024 * 1024),
+    );
     mkdirSync(dir, { recursive: true });
   }
 
   filePath(sessionId: string): string {
     return join(this.dir, `${sessionId}.jsonl`);
+  }
+
+  /** 归档分段（旧的在前）+ 当前活动文件；调用方只看事件，不关心分段 */
+  private segmentFiles(sessionId: string): string[] {
+    if (!existsSync(this.dir)) return [];
+    const prefix = `${sessionId}.seg-`;
+    const segments = readdirSync(this.dir)
+      .filter((name) => name.startsWith(prefix) && name.endsWith('.jsonl'))
+      .sort()
+      .map((name) => join(this.dir, name))
+      .filter((path) => existsSync(path));
+    const active = this.filePath(sessionId);
+    if (existsSync(active)) segments.push(active);
+    return segments;
   }
 
   create(meta: SessionMeta): void {
@@ -66,6 +87,19 @@ export class SessionStore {
     const path = this.filePath(sessionId);
     // 落盘副本脱敏；内存中的事件保持原样（UI 仍能看到刚发生的事）
     const payload = events.map((e) => JSON.stringify(redactDeep(e))).join('\n') + '\n';
+
+    // 日志轮转：活动文件超阈值时把“事件行”整体改名成归档分段，新活动文件保留 header
+    if (existsSync(path)) {
+      const raw = readFileSync(path, 'utf8');
+      const lineCount = raw.split('\n').filter(Boolean).length;
+      const tooBig = statSync(path).size + Buffer.byteLength(payload, 'utf8') > this.segmentBytes;
+      if (tooBig && lineCount > 1) {
+        const headerLine = raw.slice(0, raw.indexOf('\n') === -1 ? raw.length : raw.indexOf('\n'));
+        renameSync(path, join(this.dir, `${sessionId}.seg-${Date.now()}.jsonl`));
+        writeFileSync(path, `${headerLine}\n`, 'utf8');
+      }
+    }
+
     const fd = openSync(path, 'a');
     try {
       writeSync(fd, payload);
@@ -76,56 +110,59 @@ export class SessionStore {
   }
 
   read(sessionId: string): ReadResult {
-    const path = this.filePath(sessionId);
-    if (!existsSync(path)) {
+    const files = this.segmentFiles(sessionId);
+    if (files.length === 0) {
       throw new HarnessError('SESSION_NOT_FOUND', `找不到会话 ${sessionId}`);
     }
-    const buffer = readFileSync(path);
     let repaired = false;
-    let complete = buffer;
-
-    // 撕裂尾部：没有以换行结尾，说明最后一行没写完
-    if (buffer.length > 0 && buffer[buffer.length - 1] !== 0x0a) {
-      const lastNewline = buffer.lastIndexOf(0x0a);
-      const cut = lastNewline === -1 ? 0 : lastNewline + 1;
-      truncateSync(path, cut);
-      complete = buffer.subarray(0, cut);
-      repaired = true;
-    }
-
-    const lines = complete.toString('utf8').split('\n');
     let meta: SessionMeta | null = null;
     const events: SessionEvent[] = [];
-    let lineNo = 0;
 
-    for (const line of lines) {
-      lineNo++;
-      if (!line.trim()) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        throw new HarnessError('SESSION_CORRUPT', `第 ${lineNo} 行不是合法 JSON`);
-      }
-      if (meta === null) {
-        const header = parsed as HeaderLine;
-        if (header.kind !== 'header') {
-          throw new HarnessError('SESSION_CORRUPT', '首行不是 header');
+    for (const [fileIndex, path] of files.entries()) {
+      const isActive = fileIndex === files.length - 1;
+      const buffer = readFileSync(path);
+      let complete = buffer;
+
+      // 撕裂尾部只可能发生在活动文件；归档分段撕裂视为损坏
+      if (buffer.length > 0 && buffer[buffer.length - 1] !== 0x0a) {
+        if (!isActive) {
+          throw new HarnessError('SESSION_CORRUPT', `归档分段没有以换行结尾：${path}`);
         }
-        meta = {
-          version: header.version,
-          id: header.id,
-          createdAt: header.createdAt,
-          cwd: header.cwd,
-          model: header.model,
-          workspaceId: header.workspaceId,
-          mode: header.mode,
-          internal: header.internal,
-          parentSessionId: header.parentSessionId,
-        };
-        continue;
+        const lastNewline = buffer.lastIndexOf(0x0a);
+        const cut = lastNewline === -1 ? 0 : lastNewline + 1;
+        truncateSync(path, cut);
+        complete = buffer.subarray(0, cut);
+        repaired = true;
       }
-      events.push(parsed as SessionEvent);
+
+      const lines = complete.toString('utf8').split('\n');
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          throw new HarnessError('SESSION_CORRUPT', `第 ${path} 行不是合法 JSON`);
+        }
+        const header = parsed as HeaderLine;
+        if (header.kind === 'header') {
+          if (meta === null) {
+            meta = {
+              version: header.version,
+              id: header.id,
+              createdAt: header.createdAt,
+              cwd: header.cwd,
+              model: header.model,
+              workspaceId: header.workspaceId,
+              mode: header.mode,
+              internal: header.internal,
+              parentSessionId: header.parentSessionId,
+            } as SessionMeta;
+          }
+          continue;
+        }
+        events.push(parsed as SessionEvent);
+      }
     }
 
     if (meta === null) {
@@ -147,16 +184,16 @@ export class SessionStore {
   }
 
   delete(id: string): boolean {
-    const file = join(this.dir, `${id}.jsonl`);
-    if (!existsSync(file)) return false;
-    rmSync(file, { force: true });
+    const files = this.segmentFiles(id);
+    if (files.length === 0) return false;
+    for (const file of files) rmSync(file, { force: true });
     return true;
   }
 
   list(): SessionMeta[] {
     const out: SessionMeta[] = [];
     for (const name of readdirSync(this.dir)) {
-      if (!name.endsWith('.jsonl')) continue;
+      if (!name.endsWith('.jsonl') || name.includes('.seg-')) continue;
       try {
         const raw = readFileSync(join(this.dir, name), 'utf8');
         const firstLine = raw.slice(0, raw.indexOf('\n'));

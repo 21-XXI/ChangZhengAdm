@@ -17,7 +17,9 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   truncateSync,
+  writeFileSync,
   writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -40,6 +42,8 @@ export interface MemoryStoreOptions {
   fsync?: boolean;
   /** 注入时钟，便于测试分段 */
   now?: () => Date;
+  /** Episode 保留天数：更早的分段移到 archive/；0 表示不归档 */
+  retentionDays?: number;
 }
 
 interface Loaded {
@@ -63,6 +67,7 @@ export class MemoryStore {
   readonly root: string;
   private readonly fsync: boolean;
   private readonly now: () => Date;
+  private readonly retentionDays: number;
   private loaded: Loaded;
   private currentSegment: string | null = null;
   private appendFd: number | null = null;
@@ -72,7 +77,9 @@ export class MemoryStore {
     this.root = options.root;
     this.fsync = options.fsync ?? true;
     this.now = options.now ?? (() => new Date());
+    this.retentionDays = options.retentionDays ?? 90;
     this.loaded = { episodes: [], segments: [], corrupted: false, lastHash: GENESIS_HASH };
+    this.archiveOldEpisodes();
     this.load();
   }
 
@@ -199,7 +206,7 @@ export class MemoryStore {
       .sort();
 
     const episodes: Episode[] = [];
-    let lastHash = GENESIS_HASH;
+    let lastHash = this.archivedAnchor();
     let corrupted = false;
 
     for (const segment of segments) {
@@ -210,6 +217,62 @@ export class MemoryStore {
     }
 
     this.loaded = { episodes, segments, corrupted, lastHash };
+  }
+
+  /** 超过保留期的 Episode 分段移到 archive/，并在 archive/index.json 记录链锚点 */
+  private archiveOldEpisodes(): void {
+    if (!(this.retentionDays > 0)) return;
+    mkdirSync(this.episodesDir, { recursive: true });
+    const cutoff = new Date(this.now().getTime() - this.retentionDays * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    const old = readdirSync(this.episodesDir)
+      .filter((name) => SEGMENT_PATTERN.test(name) && name.slice(0, 10) < cutoff)
+      .sort();
+    if (old.length === 0) return;
+
+    const archiveDir = join(this.root, 'archive', 'episodes');
+    mkdirSync(archiveDir, { recursive: true });
+    for (const name of old) {
+      let target = join(archiveDir, name);
+      if (existsSync(target)) target = join(archiveDir, `${name.slice(0, 10)}.${Date.now()}.jsonl`);
+      renameSync(join(this.episodesDir, name), target);
+    }
+
+    const archived = readdirSync(archiveDir).filter((name) => name.endsWith('.jsonl')).sort();
+    let lastHash = GENESIS_HASH;
+    if (archived.length > 0) {
+      const file = join(archiveDir, archived[archived.length - 1]);
+      const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean);
+      for (let index = lines.length - 1; index >= 0; index--) {
+        try {
+          const parsed = JSON.parse(lines[index]) as Episode;
+          if (typeof parsed.hash === 'string') {
+            lastHash = parsed.hash;
+            break;
+          }
+        } catch {
+          // 跳过坏的尾行
+        }
+      }
+    }
+    writeFileSync(
+      join(archiveDir, 'index.json'),
+      `${JSON.stringify({ lastHash, segments: archived, archivedAt: this.now().toISOString() }, null, 2)}\n`,
+      'utf8',
+    );
+  }
+
+  /** 读归档锚点；没有归档时从 genesis 开始 */
+  private archivedAnchor(): string {
+    const file = join(this.root, 'archive', 'episodes', 'index.json');
+    if (!existsSync(file)) return GENESIS_HASH;
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8')) as { lastHash?: unknown };
+      return typeof parsed.lastHash === 'string' ? parsed.lastHash : GENESIS_HASH;
+    } catch {
+      return GENESIS_HASH;
+    }
   }
 
   /** 读一个分段；只容忍"最后一行写了一半"，中间损坏直接标记 */

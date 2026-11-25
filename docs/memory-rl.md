@@ -1,6 +1,6 @@
 # 记忆与自我迭代：事件记忆库 + RL 门控
 
-> 状态：**P0–P4 已实现**（284 测试全绿），memory 为原生插件。取代此前的 `profiles.json` 时代记忆概念。
+> 状态：**P0–P4 已实现**（288 测试全绿），memory 为原生插件。取代此前的 `profiles.json` 时代记忆概念。
 
 ## 0. 一句话
 
@@ -382,6 +382,13 @@ memory 现在是根 `plugins.json` 里的**原生插件**（`required: true`）�
 批准状态落在 `<workspace>/.harness/memory/settings.json`（`{"modelLearning":true|false}`），优先级高于插件配置；`GET/POST /api/memory/settings` 读写，关闭不需要确认。
 
 默认 `extract: "auto"` 只代表“有后端时可用模型”，实际调用前仍要 `modelLearning` 批准——默认 false，所以开箱不花 token。
+
+## 19. 保留与归档（2026-11-26）
+
+- 会话 JSONL：活动文件超过 `HARNESS_SESSION_SEGMENT_BYTES`（默认 8 MiB）时切到 `.seg-<epoch>.jsonl`，读取时按分段顺序拼接，`seq` 仍连续；`list()` 只列活动文件。
+- Episode：默认保留 90 天（`HARNESS_MEMORY_RETENTION_DAYS`），更早的日期分段移到 `.harness/memory/archive/episodes/`，`archive/episodes/index.json` 记录链锚点（最后一条的 hash）。
+- 列表/摘要只统计活动分段；追加时从归档锚点继续，重新加载仍能验证哈希链（测试覆盖“归档 + 新增 + 再打开”）。
+
 
 
 

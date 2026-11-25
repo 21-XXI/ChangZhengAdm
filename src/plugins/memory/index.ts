@@ -46,6 +46,8 @@ export interface MemoryPluginConfig {
   extract?: 'auto' | 'rules' | 'llm';
   /** 归档学习是否允许消耗模型 token；缺省 false，需要用户在 Web/配置里显式批准 */
   modelLearning?: boolean;
+  /** Episode 保留天数；超过后移到 archive/（默认 90，0 表示不归档） */
+  episodeRetentionDays?: number;
   /** Capsule 字符预算，默认 6000（≈1.5k token） */
   capsuleChars?: number;
   /** 晋升闸阈值覆盖（默认见 docs/memory-rl.md §5） */
@@ -123,7 +125,13 @@ export default {
     };
     const modelLearningAllowed = (): boolean => readLearningSettings() ?? options.modelLearning === true;
 
-    const store = new MemoryStore({ root });
+    const store = new MemoryStore({
+    root,
+    retentionDays: options.episodeRetentionDays
+      ?? (process.env.HARNESS_MEMORY_RETENTION_DAYS !== undefined
+        ? Number(process.env.HARNESS_MEMORY_RETENTION_DAYS)
+        : 90),
+  });
     const lessons = new LessonStore({ root });
     ctx.provide('memory.store', store);
     ctx.provide('memory.lessons', lessons);

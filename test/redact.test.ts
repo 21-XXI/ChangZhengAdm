@@ -59,7 +59,7 @@ test('session：落盘副本脱敏，内存事件保持原样，重开后读到�
 test('memory：Episode 落盘脱敏且哈希链仍可验证', () => {
   const dir = tempDir();
   const secret = 'sk-abcdefghijklmnopqrstuvwxyz012345';
-  const store = new MemoryStore({ root: dir, fsync: false });
+  const store = new MemoryStore({ root: dir, fsync: false, retentionDays: 0 });
   const seed = {
     episodeId: 'ep_1',
     ts: '2026-01-01T00:00:00.000Z',
@@ -79,7 +79,7 @@ test('memory：Episode 落盘脱敏且哈希链仍可验证', () => {
   assert.ok(!raw.includes(secret), 'Episode 磁盘上不能有明文密钥');
   assert.match(raw, /REDACTED/);
 
-  const reopened = new MemoryStore({ root: dir, fsync: false });
+  const reopened = new MemoryStore({ root: dir, fsync: false, retentionDays: 0 });
   assert.equal(reopened.corrupted, false, '脱敏后的哈希链仍要能验证');
   assert.match(reopened.list()[0].task?.brief ?? '', /REDACTED/);
   reopened.close();

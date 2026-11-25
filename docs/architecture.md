@@ -80,7 +80,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 
 | 路径 | 内容 |
 |---|---|
-| `.harness/sessions/*.jsonl` | 会话事件 |
+| `.harness/sessions/*.jsonl` | 会话事件（活动文件 + `.seg-*` 归档分段） |
 | `.harness/agents.json` | 模式 agent |
 | `.harness/agent-backends.json` | 外部 agent 命令 |
 | `.harness/plugins.json` | 用户插件 |
@@ -90,5 +90,5 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `.harness/instructions.md` | 项目约定（可选；根 `AGENTS.md` 也读） |
 | `.harness/runs/` | 运行账本 |
 | `.harness/tasks/` | 任务图 |
-| `.harness/memory/` | 事件记忆库：Episode（哈希链 + fsync）、Lesson、策略快照与门控、成就 |
+| `.harness/memory/` | 事件记忆库：Episode（哈希链 + fsync，90 天后归档到 `archive/`）、Lesson、策略快照与门控、成就 |
 
