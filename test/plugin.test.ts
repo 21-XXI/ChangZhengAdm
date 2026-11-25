@@ -225,6 +225,7 @@ test('内置清单：根 plugins.json 能加载基础插件并提供服务', asy
   assert.ok(host.service('mcp'));
   assert.ok(host.service('ptc.create'));
   assert.ok(host.service('ask.create'));
+  assert.ok(host.service('memory.store'), '记忆插件随清单加载');
   assert.deepEqual([...host.state.modes.keys()].sort(), ['long-horizon', 'ptc'], '标准模式由原生兜底，不注册成插件');
   await host.dispose();
   assert.equal(host.service('agents'), undefined, '禁用/卸载后服务应消失');

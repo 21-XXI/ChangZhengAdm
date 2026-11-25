@@ -48,7 +48,7 @@ test('exports 工具真的能扫出导出函数（不是空壳）', () => {
   assert.ok(ids.functions.some((fn) => fn.exportedAs === 'newId'));
 });
 
-test('profile.notes 会进系统提示词（配置台能编辑的字段不能当摆设）', () => {
+test('agent.notes 会进系统提示词（Agent 页能编辑的字段不能当摆设）', () => {
   const sections = buildSections({
     cwd: process.cwd(),
     model: 'mock',
