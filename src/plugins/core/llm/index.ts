@@ -7,13 +7,17 @@
 
 import { demoResponder, MockAdapter } from './mock.ts';
 import { OpenAiAdapter } from './openai.ts';
+import { AnthropicAdapter } from './anthropic.ts';
+import { GeminiAdapter } from './gemini.ts';
+import { loadProviders, resolveProvider } from './providers.ts';
 import type { LlmAdapter } from '../../../kernel/events.ts';
-import { HarnessError } from '../../../kernel/ids.ts';
 import type { HarnessProfile } from '../presets/profile.ts';
 import type { PluginContext } from '../../../kernel/plugin/types.ts';
 
 export interface LlmCreateOptions {
   mock: boolean;
+  /** 工作区根，用于读取 .harness/providers.json */
+  cwd?: string;
 }
 
 export function createLlmAdapter(
@@ -21,17 +25,19 @@ export function createLlmAdapter(
   profile?: HarnessProfile,
 ): LlmAdapter {
   if (options.mock) return new MockAdapter(demoResponder);
-  const fromProfile = profile?.model.apiKeyEnv ? process.env[profile.model.apiKeyEnv] : undefined;
-  const apiKey = fromProfile ?? process.env.HARNESS_API_KEY ?? process.env.OPENAI_API_KEY ?? '';
-  if (!apiKey) {
-    throw new HarnessError(
-      'MISSING_API_KEY',
-      '缺少 API key：设置 HARNESS_API_KEY 或 OPENAI_API_KEY，或加 --mock 离线跑。',
-    );
+  const cwd = options.cwd ?? process.env.HARNESS_WORKSPACE ?? process.cwd();
+  const resolved = resolveProvider(loadProviders(cwd), profile);  if (resolved.kind === 'anthropic') {
+    return new AnthropicAdapter({ apiKey: resolved.apiKey, baseUrl: resolved.baseUrl, headers: resolved.headers });
+  }
+  if (resolved.kind === 'gemini') {
+    return new GeminiAdapter({ apiKey: resolved.apiKey, baseUrl: resolved.baseUrl, headers: resolved.headers });
   }
   return new OpenAiAdapter({
-    apiKey,
-    baseUrl: profile?.model.baseUrl ?? process.env.HARNESS_BASE_URL ?? 'https://api.openai.com/v1',
+    apiKey: resolved.apiKey,
+    baseUrl: resolved.baseUrl,
+    id: resolved.id,
+    allowNoKey: resolved.allowNoKey === true,
+    headers: resolved.headers,
   });
 }
 

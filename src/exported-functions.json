@@ -161,12 +161,22 @@
     "renderProjectEnv"
   ],
   "plugins/core/index.ts": [],
+  "plugins/core/llm/anthropic.ts": [
+    "toAnthropicMessages"
+  ],
+  "plugins/core/llm/gemini.ts": [
+    "toGeminiContents"
+  ],
   "plugins/core/llm/index.ts": [
     "createLlmAdapter"
   ],
   "plugins/core/llm/mock.ts": [],
   "plugins/core/llm/openai.ts": [
     "toOpenAiMessages"
+  ],
+  "plugins/core/llm/providers.ts": [
+    "loadProviders",
+    "resolveProvider"
   ],
   "plugins/core/presets/profile.ts": [
     "buildTools",

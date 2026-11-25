@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "defaultProvider": "deepseek",
+  "providers": {
+    "deepseek": {
+      "kind": "openai",
+      "baseUrl": "https://api.deepseek.com/v1",
+      "apiKeyEnv": "DEEPSEEK_API_KEY"
+    },
+    "openai": {
+      "kind": "openai",
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKeyEnv": "OPENAI_API_KEY"
+    },
+    "anthropic": {
+      "kind": "anthropic",
+      "baseUrl": "https://api.anthropic.com",
+      "apiKeyEnv": "ANTHROPIC_API_KEY"
+    },
+    "gemini": {
+      "kind": "gemini",
+      "baseUrl": "https://generativelanguage.googleapis.com",
+      "apiKeyEnv": "GEMINI_API_KEY"
+    },
+    "local": {
+      "kind": "openai",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "allowNoKey": true
+    }
+  }
+}

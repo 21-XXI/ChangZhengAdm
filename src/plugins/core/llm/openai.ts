@@ -8,8 +8,12 @@
 import type { ChatMessage, LlmAdapter, LlmRequest, StreamChunk, FinishReason } from '../../../kernel/events.ts';
 
 export interface OpenAiConfig {
-  apiKey: string;
+  apiKey?: string;
   baseUrl?: string;
+  /** 适配器 id（默认 openai；本地/兼容网关可自定义） */
+  id?: string;
+  /** 本地端点允许无 key */
+  allowNoKey?: boolean;
   /** 额外请求头，例如某些网关要的 X-Org-Id */
   headers?: Record<string, string>;
 }
@@ -57,11 +61,12 @@ function mapFinish(reason: string | null | undefined): FinishReason {
 }
 
 export class OpenAiAdapter implements LlmAdapter {
-  readonly id = 'openai';
-  private config: Required<Pick<OpenAiConfig, 'apiKey'>> & OpenAiConfig;
+  readonly id: string;
+  private config: OpenAiConfig;
 
   constructor(config: OpenAiConfig) {
-    if (!config.apiKey) throw new Error('OpenAiAdapter 需要 apiKey');
+    if (!config.apiKey && config.allowNoKey !== true) throw new Error('OpenAiAdapter 需要 apiKey');
+    this.id = config.id ?? 'openai';
     this.config = { baseUrl: 'https://api.openai.com/v1', ...config };
   }
 
@@ -90,7 +95,7 @@ export class OpenAiAdapter implements LlmAdapter {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          authorization: `Bearer ${this.config.apiKey}`,
+          ...(this.config.apiKey ? { authorization: `Bearer ${this.config.apiKey}` } : {}),
           ...(this.config.headers ?? {}),
         },
         body: JSON.stringify(body),

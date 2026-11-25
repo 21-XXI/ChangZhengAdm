@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **316 个测试全绿**
-- 源码约 **22,031 行**（TS 17,055 + 前端 4,976）
-- 测试约 **8,557 行**
+- **320 个测试全绿**
+- 源码约 **22,729 行**（TS 17,753 + 前端 4,976）
+- 测试约 **8,702 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -63,6 +63,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 | `.harness/snapshots/` | 写前文件快照（可回滚） |
 | `.harness/index.sqlite` | 派生索引：会话列表/搜索、Episode/Lesson 检索（可重建） |
 | `.harness/pricing.json` | 模型定价（每百万 token 美元），用于成本核算与预算 |
+| `.harness/providers.json` | 供应商/协议/baseUrl/密钥环境变量名（密钥不落盘） |
 | `.harness/logs/harness.jsonl` | 结构化日志（按大小轮转，字段脱敏） |
 | `.harness/locks/` | 工作区写锁（跨会话/并行节点串行化文件写入） |
 | `.harness/memory/settings.json` | 归档学习是否允许消耗模型 token（默认关闭） |
@@ -117,6 +118,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - [docs/README.md](docs/README.md)：文档索引
 - [docs/architecture.md](docs/architecture.md)：当前内核/插件/数据流
 - [docs/plugins.md](docs/plugins.md)：插件系统与创建插件
+- [docs/providers.md](docs/providers.md)：多供应商（OpenAI 兼容 / Anthropic / Gemini / 本地）接入
 - [docs/agent-router.md](docs/agent-router.md)：Codex / DSH 外部 agent
 - [docs/ui.md](docs/ui.md)：UI 结构与交互
 - [docs/memory-rl.md](docs/memory-rl.md)：事件记忆库与 RL 门控（设计稿）
