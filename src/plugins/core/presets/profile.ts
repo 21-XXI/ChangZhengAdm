@@ -66,6 +66,8 @@ export interface HarnessProfile {
   backend?: string;
   /** 外部 agent 已获准写工作区 */
   externalApproved?: boolean;
+  /** 外部 agent 已获准使用宿主网络（Web 无逐次审批通道时用） */
+  externalNetworkApproved?: boolean;
   model: ProfileModel;
   tools: { include: ToolId[] };
   scope: FsScope;

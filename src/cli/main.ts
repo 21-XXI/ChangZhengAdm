@@ -290,6 +290,7 @@ function parseArgs(argv: string[]): Options {
 let llmFactory: ((options: LlmCreateOptions, profile?: HarnessProfile) => LlmAdapter) | null = null;
 let externalFactory: ((profile: HarnessProfile) => LlmAdapter) | null = null;
 let externalApproval: ((sandbox: string) => Promise<void>) | null = null;
+let externalNetworkApproval: (() => Promise<void>) | null = null;
 
 function createAdapter(options: Options, profile?: HarnessProfile): LlmAdapter {
   if (profile?.backend && profile.backend !== 'llm') {
@@ -436,11 +437,31 @@ async function main(): Promise<void> {
         if (externalApproval) await externalApproval(sandbox);
         else throw new HarnessError('EXTERNAL_AGENT_DENIED', '外部 agent 未获准写工作区：请在 Agent 页勾选允许');
       },
+      async () => {
+        if (profile.externalNetworkApproved) return;
+        if (externalNetworkApproval) await externalNetworkApproval();
+        else throw new HarnessError('EXTERNAL_AGENT_DENIED', '外部 agent 需要宿主网络：交互模式会逐次审批；非交互请开启外部 agent 联网');
+      },
     );
   }
   const runExternal = agentRouter
-    ? (opts: { backend: string; prompt: string; cwd: string; sandbox: string; signal: AbortSignal }) =>
-        agentRouter.open(options.cwd).run(opts)
+    ? async (opts: { backend: string; prompt: string; cwd: string; sandbox: string; signal: AbortSignal }) => {
+        const router = agentRouter.open(options.cwd);
+        const backend = router.backendsConfig()[opts.backend];
+        if (backend?.network === 'host') {
+          if (process.env.HARNESS_EXTERNAL_NETWORK_APPROVED === '1') {
+            // 非交互场景的显式预授权
+          } else if (externalNetworkApproval) {
+            await externalNetworkApproval();
+          } else {
+            throw new HarnessError(
+              'EXTERNAL_AGENT_DENIED',
+              '外部 agent 需要宿主网络：交互模式会逐次审批；非交互设置 HARNESS_EXTERNAL_NETWORK_APPROVED=1',
+            );
+          }
+        }
+        return router.run(opts);
+      }
     : undefined;
   if (!availableModeIds.has(options.mode)) {
     throw new HarnessError('MODE_UNKNOWN', `模式插件未提供：${options.mode}`);
@@ -737,6 +758,19 @@ async function main(): Promise<void> {
       { name: 'external_agent', requiresApproval: true } as any,
     );
     if (decision.kind !== 'allow') throw new HarnessError('EXTERNAL_AGENT_DENIED', `外部 agent 未获批准：${decision.kind === 'deny' ? decision.reason : '需要审批'}`);
+  };
+
+  externalNetworkApproval = async () => {
+    if (!hooks.preExecute) {
+      throw new HarnessError('APPROVAL_UNAVAILABLE', '当前运行没有审批通道，无法启动外部 agent');
+    }
+    const decision = await hooks.preExecute(
+      { callId: `external_net_${Date.now()}`, name: 'external_agent_network', arguments: JSON.stringify({ network: 'host' }) },
+      { name: 'external_agent_network', requiresApproval: true } as any,
+    );
+    if (decision.kind !== 'allow') {
+      throw new HarnessError('EXTERNAL_AGENT_DENIED', `外部 agent 网络未获批准：${decision.kind === 'deny' ? decision.reason : '需要审批'}`);
+    }
   };
 
   const printProgress = (progress: ModeProgress): void => {
@@ -1122,6 +1156,36 @@ async function main(): Promise<void> {
         await command.run(args);
       },
       reloadPlugins: (id) => pluginHost.reload(id),
+      externalBackends: () => agentRouter?.list(options.cwd) ?? [],
+      testProvider: async (provider, model) => {
+        if (!llmFactory) throw new HarnessError('PLUGIN_MISSING', 'llm 插件未加载');
+        const testProfile = {
+          ...systemAgent,
+          backend: undefined,
+          model: { ...systemAgent.model, provider, model },
+        } as HarnessProfile;
+        const adapter = llmFactory({ mock: options.mock, cwd: options.cwd }, testProfile);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 30_000);
+        let text = '';
+        try {
+          for await (const chunk of adapter.stream({
+            model,
+            messages: [{ role: 'user', content: 'ping（只回复 pong）' }],
+            maxTokens: 32,
+            signal: controller.signal,
+          })) {
+            if (chunk.kind === 'text') text += chunk.delta;
+            if (chunk.kind === 'finish' && chunk.reason === 'error') {
+              throw new HarnessError(chunk.error?.code ?? 'PROVIDER_TEST_FAILED', chunk.error?.message ?? '连接失败');
+            }
+            if (chunk.kind === 'finish' && chunk.reason === 'aborted') throw new HarnessError('PROVIDER_TEST_TIMEOUT', '连接测试超时');
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+        return text.slice(0, 200) || '(空响应)';
+      },
       updatePluginConfig: async (id, config) => {
         const entry = pluginEntries.find((item) => item.manifest.id === id);
         if (!entry) throw new HarnessError('PLUGIN_NOT_FOUND', `找不到插件：${id}`);

@@ -3,6 +3,7 @@
   "backends": {
     "codex": {
       "kind": "cli",
+      "title": "Codex CLI",
       "command": "codex",
       "args": [
         "exec",
@@ -15,6 +16,16 @@
         "{prompt}"
       ],
       "output": "codex-jsonl",
+      "network": "host",
+      "timeoutMs": 1200000
+    },
+    "claude": {
+      "kind": "cli",
+      "title": "Claude Code",
+      "command": "claude",
+      "args": ["-p", "{prompt}", "--output-format", "stream-json", "--verbose"],
+      "output": "claude-jsonl",
+      "network": "host",
       "timeoutMs": 1200000
     }
   }

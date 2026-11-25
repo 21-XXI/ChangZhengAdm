@@ -17,19 +17,22 @@
       "command": "codex",
       "args": ["exec", "--json", "--skip-git-repo-check", "--cd", "{cwd}", "--sandbox", "{sandbox}", "{prompt}"],
       "output": "codex-jsonl",
+      "network": "host",
       "timeoutMs": 1200000
     },
-    "dsh": {
-      "command": "dsh",
-      "args": ["...", "{prompt}"],
-      "output": "text",
-      "timeoutMs": 1200000
+    "claude": {
+      "command": "claude",
+      "args": ["-p", "{prompt}", "--output-format", "stream-json", "--verbose"],
+      "output": "claude-jsonl",
+      "network": "host"
     }
   }
 }
 ```
 
 占位符：`{prompt}`、`{cwd}`、`{sandbox}`。
+
+**PATH 自动发现**：没有配置文件时，会检查 PATH 中是否存在 `codex` / `claude`；存在就自动可用。文件里的同名条目按字段覆盖内置模板（`command` 可写绝对路径）。
 
 ## 使用
 
@@ -40,12 +43,14 @@
 ## 安全
 
 - 外部 agent 的命令不逐条经过 harness 审批。
-- `read-only` 自动；`workspace-write` / `danger-full-access` 需要显式批准。
-- cwd 固定工作区；输出截断；超时/中断。
+- **宿主网络**：`network: host` 的 CLI 在每次启动前审批。交互 CLI 逐次询问；非交互（含 Web 编排）需要 `HARNESS_EXTERNAL_NETWORK_APPROVED=1` 或 Agent 页勾选「外部 agent 联网」。
+- `read-only` 自动；`workspace-write` / `danger-full-access` 需要显式批准（Agent 页勾选「外部 agent 写工作区」）。
+- cwd 固定工作区；输出截断；超时/中断会 kill。
 - 外部 agent 不能回调 harness 工具。
 
 ## 限制
 
-- 流式输出按 CLI stdout 行增量；Codex JSONL 解析是通用字段提取。
+- 流式输出按 CLI stdout 行增量；Codex/Claude JSONL 解析是通用字段提取。
 - 外部节点验收失败会带失败信息重试，最多 `maxRetries`。
 - 不支持外部 agent 的 harness 工具/MCP。
+- Web 里没有逐次弹窗通道，所以联网/写工作区只能在 Agent 页预先授权。

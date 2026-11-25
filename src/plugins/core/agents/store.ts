@@ -96,6 +96,7 @@ export class AgentStore {
       role: '',
       backend: agent.backend,
       externalApproved: agent.externalApproved,
+      externalNetworkApproved: agent.externalNetworkApproved,
       model: agent.model,
       tools: agent.tools,
       scope: agent.scope,
@@ -121,6 +122,7 @@ export class AgentStore {
           {
             backend: config.backend,
             externalApproved: config.externalApproved,
+            externalNetworkApproved: config.externalNetworkApproved,
             model: config.model,
             tools: config.tools,
             scope: config.scope,

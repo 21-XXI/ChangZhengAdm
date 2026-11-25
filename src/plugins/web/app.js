@@ -448,6 +448,10 @@ const state = {
   // 不再用 messages + tools Map 两套结构 —— 那样工具卡只能排在所有消息之后，时间线是错的。
   chat: { nodes: [], live: '', reasoning: '', approvals: [], questions: [], running: false, es: null, mode: 'standard', model: '', permission: 'workspace-write', reasoningEffort: undefined, task: null },
   palette: null,
+  providers: null,
+  providerKeySet: {},
+  providersDefault: null,
+  providersLoading: false,
   plugins: [],
   commands: [],
   pluginRoot: '',
@@ -3439,6 +3443,11 @@ function renderAgents() {
         box.addEventListener('change', () => { agent.externalApproved = Boolean(box.checked); });
         return el('label', { class: 'hint-line' }, box, ' 允许 workspace-write / danger（保存即视为启动审批）');
       })()),
+      field('外部 agent 联网', (() => {
+        const box = el('input', { type: 'checkbox', checked: agent.externalNetworkApproved ? '1' : null });
+        box.addEventListener('change', () => { agent.externalNetworkApproved = Boolean(box.checked); });
+        return el('label', { class: 'hint-line' }, box, ' CLI 必须能访问自己的 API；交互 CLI 仍逐次审批，Web 勾选即授权');
+      })()),
       field('推理强度', selectOf(['low', 'medium', 'high'], agent.reasoningEffort || 'medium', (value) => { agent.reasoningEffort = value; })),
       field('默认权限', selectOf(['read-only', 'workspace-write', 'danger-full-access'], agent.permission || 'workspace-write', (value) => { agent.permission = value; })),
       field('上下文窗口（token）', numberOf(agent.context?.window ?? 64000, (value) => { agent.context = { ...(agent.context || {}), window: value }; })),
@@ -3912,6 +3921,88 @@ function snapshotsSection() {
   return wrap;
 }
 
+async function loadProvidersUI() {
+  if (state.providersLoading) return;
+  state.providersLoading = true;
+  try {
+    const data = await api('/api/providers');
+    state.providers = data.providers || {};
+    state.providerKeySet = data.keySet || {};
+    state.providersDefault = data.defaultProvider || null;
+  } catch (error) {
+    state.providers = {};
+    toast(error.message, true);
+  } finally {
+    state.providersLoading = false;
+    renderMain();
+  }
+}
+
+async function editProviders() {
+  const draft = JSON.stringify({ defaultProvider: state.providersDefault, providers: state.providers }, null, 2);
+  const raw = typeof window.prompt === 'function' ? window.prompt('编辑供应商（JSON；密钥只写环境变量名）', draft) : null;
+  if (raw === null || raw === undefined) return;
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    toast(`JSON 不合法：${error.message}`, true);
+    return;
+  }
+  try {
+    const data = await api('/api/providers', { method: 'PUT', body: parsed });
+    state.providers = data.providers || {};
+    state.providersDefault = data.defaultProvider || null;
+    toast('供应商配置已保存');
+    await loadProvidersUI();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function testProvider(provider) {
+  const model = typeof window.prompt === 'function'
+    ? window.prompt(`用 ${provider} 测试哪个模型？`, provider === 'anthropic' ? 'claude-sonnet-4-5' : '')
+    : '';
+  if (!model) return;
+  try {
+    const data = await api('/api/providers/test', { method: 'POST', body: { provider, model } });
+    toast(`${provider} 连接成功：${String(data.text || '').slice(0, 80)}`);
+  } catch (error) {
+    toast(`${provider} 连接失败：${error.message}`, true);
+  }
+}
+
+function providersSection() {
+  const wrap = el('div', { class: 'settings-group' });
+  wrap.append(el('div', { class: 'settings-head' },
+    el('h2', {}, '供应商'),
+    el('button', { class: 'ghost-btn', type: 'button', onclick: editProviders }, '编辑 JSON')));
+  const hint = el('div', { class: 'hint-line' },
+    `默认：${state.providersDefault || 'deepseek'} · 密钥只存环境变量名；支持 openai / anthropic / gemini / local`);
+  wrap.append(hint);
+  if (state.providers === null) {
+    loadProvidersUI();
+    wrap.append(el('div', { class: 'empty' }, '正在读取供应商…'));
+    return wrap;
+  }
+  const list = el('div', { class: 'plugin-list' });
+  for (const [id, provider] of Object.entries(state.providers)) {
+    const keyOk = state.providerKeySet[id] !== false;
+    list.append(el('div', { class: 'plugin-row' },
+      el('div', { class: 'plugin-main' },
+        el('div', { class: 'plugin-title' },
+          el('span', {}, id),
+          el('span', { class: 'chip' }, provider.kind || 'openai'),
+          provider.allowNoKey ? el('span', { class: 'chip' }, '免 key') : null,
+          el('span', { class: 'chip', 'data-tone': keyOk ? undefined : 'warn' }, keyOk ? 'key 已设置' : 'key 未设置')),
+        el('div', { class: 'hint-line' }, `${provider.baseUrl || ''}${provider.apiKeyEnv ? ` · ${provider.apiKeyEnv}` : ''}`)),
+      el('button', { class: 'ghost-btn', type: 'button', onclick: () => testProvider(id) }, '测试')));
+  }
+  wrap.append(list);
+  return wrap;
+}
+
 function renderAppSettings() {
   const wrap = el('div', { class: 'panel settings-panel' });
   const inner = el('div', { class: 'panel-inner settings-inner' });
@@ -3932,6 +4023,8 @@ function renderAppSettings() {
         el('option', { value: 'en', selected: I18N.lang() === 'en' ? 'selected' : null }, 'English'))),
     ]));
   }
+
+  inner.append(providersSection());
 
   if (!window.adm) {
     inner.append(el('div', { class: 'empty' }, '应用设置只在桌面端可用。浏览器里请在「Agent」页配置模型与工具，或直接编辑 .harness/agents.json。'));

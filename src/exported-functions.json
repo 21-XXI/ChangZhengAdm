@@ -135,8 +135,11 @@
     "workspaceHome"
   ],
   "plugins/agent-router/adapter.ts": [
+    "backendInfo",
     "backendsPath",
-    "loadBackends"
+    "discoverBackends",
+    "loadBackends",
+    "resolveCommand"
   ],
   "plugins/agent-router/index.ts": [],
   "plugins/core/agents/defaults.ts": [

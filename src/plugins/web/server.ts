@@ -19,6 +19,9 @@ import { SnapshotStore } from '../../kernel/snapshots.ts';
 import type { IndexStore } from '../../kernel/indexdb.ts';
 import type { Metrics } from '../../kernel/metrics.ts';
 import type { Logger } from '../../kernel/logging.ts';
+import { loadProviders } from '../core/llm/providers.ts';
+import type { ProviderConfig } from '../core/llm/providers.ts';
+import type { BackendInfo } from '../agent-router/adapter.ts';
 import { isPermissionMode, isReasoningEffort, readSessionSettings } from '../../kernel/settings.ts';
 import type { SessionSettings } from '../../kernel/settings.ts';
 import type { AskUserAnswer, AskUserRequest } from '../core/ask/ask.ts';
@@ -135,6 +138,10 @@ export interface WebServerOptions {
   runCommand?: (id: string, args: string[]) => Promise<void>;
   /** 更新插件配置（按 schema 校验，持久化并热重载） */
   updatePluginConfig?: (id: string, config: Record<string, unknown>) => Promise<void>;
+  /** 外部 CLI 后端列表 */
+  externalBackends?: () => BackendInfo[];
+  /** 用指定供应商/模型发一次最小请求（live smoke，用户主动触发） */
+  testProvider?: (provider: string, model: string) => Promise<string>;
 }
 
 interface Runtime {
@@ -505,6 +512,67 @@ export class WebServer {
         const body = await readJson(req, this.maxBodyBytes);
         this.writeSessionPrefs(body);
         return send(res, 200, this.readSessionPrefs());
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/providers') {
+        const table = loadProviders(this.options.cwd);
+        return send(res, 200, {
+          defaultProvider: table.defaultProvider ?? null,
+          providers: table.providers,
+          keySet: Object.fromEntries(
+            Object.entries(table.providers).map(([id, provider]: [string, ProviderConfig]) => [
+              id,
+              provider.apiKeyEnv ? Boolean(process.env[provider.apiKeyEnv]) : true,
+            ]),
+          ),
+        });
+      }
+
+      if (req.method === 'PUT' && url.pathname === '/api/providers') {
+        try {
+          const body = await readJson(req, this.maxBodyBytes);
+          if (!body.providers || typeof body.providers !== 'object' || Array.isArray(body.providers)) {
+            return send(res, 400, { error: 'providers 必须是对象' });
+          }
+          const dir = join(this.options.cwd, '.harness');
+          mkdirSync(dir, { recursive: true });
+          const file = join(dir, 'providers.json');
+          const previous = existsSync(file) ? readFileSync(file, 'utf8') : null;
+          const payload = {
+            version: 1,
+            ...(typeof body.defaultProvider === 'string' ? { defaultProvider: body.defaultProvider } : {}),
+            providers: body.providers,
+          };
+          writeFileSync(file, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+          try {
+            const checked = loadProviders(this.options.cwd);
+            return send(res, 200, { ok: true, defaultProvider: checked.defaultProvider ?? null, providers: checked.providers });
+          } catch (error) {
+            if (previous === null) rmSync(file, { force: true });
+            else writeFileSync(file, previous, 'utf8');
+            throw error;
+          }
+        } catch (error) {
+          return send(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/providers/test') {
+        if (!this.options.testProvider) return send(res, 501, { error: '没有接入供应商连接测试' });
+        try {
+          const body = await readJson(req, this.maxBodyBytes);
+          const provider = typeof body.provider === 'string' ? body.provider : '';
+          const model = typeof body.model === 'string' ? body.model : '';
+          if (!provider || !model) return send(res, 400, { error: '需要 provider 与 model' });
+          const text = await this.options.testProvider(provider, model);
+          return send(res, 200, { ok: true, text });
+        } catch (error) {
+          return send(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/agent-backends') {
+        return send(res, 200, { backends: this.options.externalBackends?.() ?? [] });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/plugins') {

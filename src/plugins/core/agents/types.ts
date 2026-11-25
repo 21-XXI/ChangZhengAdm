@@ -13,6 +13,8 @@ export interface ModeAgentConfig {
   backend?: string;
   /** 允许外部 agent 写工作区（Agent 页显式勾选；Web 无审批通道时用它） */
   externalApproved?: boolean;
+  /** 允许外部 agent 使用宿主网络（Web 无逐次审批通道时用） */
+  externalNetworkApproved?: boolean;
   model: {
     provider: string;
     model: string;

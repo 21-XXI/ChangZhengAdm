@@ -78,6 +78,8 @@ function startServer(
     commands?: () => Array<{ id: string; description?: string }>;
     runCommand?: (id: string, args: string[]) => Promise<void>;
     updatePluginConfig?: (id: string, config: Record<string, unknown>) => Promise<void>;
+    testProvider?: (provider: string, model: string) => Promise<string>;
+    externalBackends?: () => Array<{ id: string; command: string; title: string; available: boolean; output?: string; network?: string }>;
   } = {},
 ) {
   const store = new SessionStore(mkdtempSync(join(root, 'srv-')));
@@ -121,6 +123,8 @@ function startServer(
     commands: options.commands,
     runCommand: options.runCommand,
     updatePluginConfig: options.updatePluginConfig,
+    testProvider: options.testProvider,
+    externalBackends: options.externalBackends as never,
     agents: options.agents,
     runtimeFactory: (session, ui) =>
       new Agent({
@@ -804,6 +808,40 @@ test('health：返回 ok / uptime / 会话数', async () => {
     assert.ok(body.uptimeMs >= 0);
     assert.equal(body.sessions, 0);
     assert.equal(body.running, 0);
+  } finally {
+    await server.close();
+  }
+});
+
+test('供应商：列表与连接测试路由；外部后端列表', async () => {
+  const calls: Array<{ provider: string; model: string }> = [];
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], {
+    testProvider: async (provider, model) => {
+      calls.push({ provider, model });
+      return 'pong';
+    },
+    externalBackends: () => [{ id: 'codex', command: 'codex', title: 'Codex CLI', available: true }],
+  });
+  const { url } = await server.listen();
+  try {
+    const list = await fetch(`${url}/api/providers`);
+    assert.equal(list.status, 200);
+    const body = (await list.json()) as { providers: Record<string, unknown>; keySet: Record<string, boolean> };
+    assert.ok(body.providers.deepseek, '应包含内置 deepseek');
+    assert.equal(typeof body.keySet.deepseek, 'boolean');
+
+    const test = await fetch(`${url}/api/providers/test`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'local', model: 'qwen' }),
+    });
+    assert.equal(test.status, 200);
+    assert.deepEqual(await test.json(), { ok: true, text: 'pong' });
+    assert.deepEqual(calls, [{ provider: 'local', model: 'qwen' }]);
+
+    const backends = await fetch(`${url}/api/agent-backends`);
+    const payload = (await backends.json()) as { backends: Array<{ id: string }> };
+    assert.equal(payload.backends[0].id, 'codex');
   } finally {
     await server.close();
   }

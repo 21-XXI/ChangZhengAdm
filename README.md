@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **320 个测试全绿**
-- 源码约 **22,729 行**（TS 17,753 + 前端 4,976）
-- 测试约 **8,702 行**
+- **325 个测试全绿**
+- 源码约 **23,137 行**（TS 18,073 + 前端 5,064）
+- 测试约 **8,890 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -108,6 +108,8 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - 设置页「文件快照」：列出 write/edit/apply_patch 的写前快照，对比写前/当前并一键恢复
 - 插件页支持**热重载**（失败回退旧实例）、**插件命令**（CLI `/命令` 与 Web 运行）、**config schema** 表单（校验后持久化并热重载）
 - 设置页可切换 **中文 / English**（localStorage 持久化，覆盖外壳/导航/设置/插件页固定文案）
+- 设置页「供应商」：查看/编辑 `.harness/providers.json`、密钥环境变量状态、按供应商发 live 连接测试
+- 外部 CLI agent：PATH 自动发现 codex/claude，`agent-backends.json` 可覆盖；宿主网络与写工作区分别授权
 - 记忆闭环：`POST /api/gate/trials/from-runs`（bench 对照 → trials → 一键评测）、`POST /api/memory/episodes/:id/feedback`（up/down 影响 Capsule 权重）、回滚自动卸载已安装工具插件
 - `--resume-run <runId>`：从 `.harness/runs/<id>.json` 断点续跑，已通过/无需验收节点跳过，保留 artifact 与账本
 - 任务图独立分支默认并行 2 个节点（`HARNESS_MAX_PARALLEL_NODES` 或 `maxParallelNodes` 可调；1=串行），汇聚节点等全部依赖

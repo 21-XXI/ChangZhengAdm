@@ -1,15 +1,31 @@
+/**
+ * Agent Router：把 Codex / Claude Code / 自定义 CLI 作为外部 agent 接到 harness。
+ *
+ * 两种用法：
+ * - 标准/PTC 会话：整段会话交给外部 agent，harness 只做 UI/历史/审批；
+ * - 长程节点：node.role.backend 指定外部 CLI，harness 保留计划、验收、账本。
+ *
+ * 安全：外部进程默认允许宿主网络（它要访问自己的 API），但每次启动前由调用方审批；
+ * read-only/写工作区仍沿用 profile.sandbox 的既有审批。
+ */
+
 import { spawn } from 'node:child_process';
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import type { LlmAdapter, LlmRequest, StreamChunk } from '../../kernel/events.ts';
 import { HarnessError } from '../../kernel/ids.ts';
 
 export interface BackendConfig {
+  title?: string;
   kind?: 'cli';
   command: string;
   args: string[];
   timeoutMs?: number;
-  output?: 'text' | 'codex-jsonl';
+  output?: 'text' | 'codex-jsonl' | 'claude-jsonl';
+  /** 外部 CLI 需要宿主网络；每次启动前审批 */
+  network?: 'host';
+  env?: Record<string, string>;
 }
 
 export interface BackendsFile {
@@ -17,18 +33,164 @@ export interface BackendsFile {
   backends: Record<string, BackendConfig>;
 }
 
+export interface BackendInfo {
+  id: string;
+  title: string;
+  command: string;
+  output: BackendConfig['output'];
+  network: BackendConfig['network'];
+  available: boolean;
+}
+
+export interface AgentRouterOptions {
+  /** 测试注入：替代 child_process.spawn */
+  spawn?: typeof spawn;
+  /** 测试注入：PATH 查找用 */
+  pathEnv?: string;
+  /** 使用已发现的配置，避免重复探测 */
+  backends?: Record<string, BackendConfig>;
+}
+
 export function backendsPath(cwd: string): string {
   return join(cwd, '.harness', 'agent-backends.json');
+}
+
+/** 内置模板：PATH 里存在对应命令时自动可用；文件配置按字段覆盖 */
+export const DEFAULT_BACKENDS: Record<string, BackendConfig> = {
+  codex: {
+    title: 'Codex CLI',
+    command: 'codex',
+    args: ['exec', '--json', '--skip-git-repo-check', '--cd', '{cwd}', '--sandbox', '{sandbox}', '{prompt}'],
+    output: 'codex-jsonl',
+    network: 'host',
+    timeoutMs: 20 * 60_000,
+  },
+  claude: {
+    title: 'Claude Code',
+    command: 'claude',
+    args: ['-p', '{prompt}', '--output-format', 'stream-json', '--verbose'],
+    output: 'claude-jsonl',
+    network: 'host',
+    timeoutMs: 20 * 60_000,
+  },
+};
+
+function normalizeBackend(id: string, input: unknown): BackendConfig {
+  if (!input || typeof input !== 'object') throw new HarnessError('AGENT_BACKEND_INVALID', `后端 ${id} 必须是对象`);
+  const raw = input as Record<string, unknown>;
+  if (typeof raw.command !== 'string' || !raw.command.trim()) {
+    throw new HarnessError('AGENT_BACKEND_INVALID', `后端 ${id} 缺少 command`);
+  }
+  if (!Array.isArray(raw.args) || raw.args.some((arg) => typeof arg !== 'string')) {
+    throw new HarnessError('AGENT_BACKEND_INVALID', `后端 ${id} 的 args 必须是字符串数组`);
+  }
+  const output = raw.output === 'codex-jsonl' || raw.output === 'claude-jsonl' ? raw.output : 'text';
+  const timeoutMs = Number(raw.timeoutMs);
+  const env: Record<string, string> = {};
+  if (raw.env && typeof raw.env === 'object' && !Array.isArray(raw.env)) {
+    for (const [key, value] of Object.entries(raw.env as Record<string, unknown>)) {
+      if (typeof value === 'string') env[key] = value;
+    }
+  }
+  return {
+    title: typeof raw.title === 'string' ? raw.title : id,
+    kind: 'cli',
+    command: raw.command.trim(),
+    args: raw.args as string[],
+    output,
+    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20 * 60_000,
+    network: raw.network === 'host' ? 'host' : undefined,
+    env: Object.keys(env).length > 0 ? env : undefined,
+  };
 }
 
 export function loadBackends(cwd: string): Record<string, BackendConfig> {
   const file = backendsPath(cwd);
   if (!existsSync(file)) return {};
-  const parsed = JSON.parse(readFileSync(file, 'utf8')) as BackendsFile;
-  if (!parsed?.backends || typeof parsed.backends !== 'object') {
+  let parsed: BackendsFile;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8')) as BackendsFile;
+  } catch (error) {
+    throw new HarnessError('AGENT_BACKEND_INVALID', `${file} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!parsed?.backends || typeof parsed.backends !== 'object' || Array.isArray(parsed.backends)) {
     throw new HarnessError('AGENT_BACKEND_INVALID', `${file} 需要形如 {"backends": {...}}`);
   }
-  return parsed.backends;
+  const out: Record<string, BackendConfig> = {};
+  for (const [id, value] of Object.entries(parsed.backends)) {
+    if (!/^[a-z][a-z0-9._-]*$/i.test(id)) throw new HarnessError('AGENT_BACKEND_INVALID', `后端 id 不合法：${id}`);
+    out[id] = normalizeBackend(id, value);
+  }
+  return out;
+}
+
+/** 在 PATH（或注入的 pathEnv）里找可执行文件；Windows 会尝试 PATHEXT */
+export function resolveCommand(command: string, pathEnv = process.env.PATH ?? ''): string | null {
+  if (!command) return null;
+  if (/[\\/]/.test(command)) return existsSync(command) ? command : null;
+  const exts = process.platform === 'win32'
+    ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
+    : [''];
+  for (const dir of pathEnv.split(delimiter).filter(Boolean)) {
+    for (const ext of exts) {
+      const candidate = join(dir, `${command}${ext.toLowerCase()}`);
+      if (existsSync(candidate)) return candidate;
+      if (process.platform === 'win32') {
+        const upper = join(dir, `${command}${ext.toUpperCase()}`);
+        if (existsSync(upper)) return upper;
+      }
+    }
+  }
+  return null;
+}
+
+export function discoverBackends(cwd: string, options: { pathEnv?: string } = {}): Record<string, BackendConfig> {
+  const configured = loadBackends(cwd);
+  const discovered: Record<string, BackendConfig> = { ...configured };
+  for (const [id, template] of Object.entries(DEFAULT_BACKENDS)) {
+    if (discovered[id]) continue;
+    if (resolveCommand(template.command, options.pathEnv)) discovered[id] = { ...template };
+  }
+  return discovered;
+}
+
+export function backendInfo(id: string, backend: BackendConfig, pathEnv?: string): BackendInfo {
+  return {
+    id,
+    title: backend.title ?? id,
+    command: backend.command,
+    output: backend.output ?? 'text',
+    network: backend.network,
+    available: resolveCommand(backend.command, pathEnv) !== null,
+  };
+}
+
+function extractText(line: string, output: BackendConfig['output']): string {
+  if (output === 'text' || output === undefined) return line.endsWith('\n') ? line : `${line}\n`;
+  try {
+    const event = JSON.parse(line) as Record<string, any>;
+    if (output === 'claude-jsonl') {
+      if (event.type === 'assistant') {
+        const blocks = Array.isArray(event.message?.content) ? event.message.content : [];
+        return blocks
+          .filter((block: any) => block?.type === 'text' && typeof block.text === 'string')
+          .map((block: any) => block.text)
+          .join('');
+      }
+      if (event.type === 'result' && typeof event.result === 'string') return event.result;
+      return '';
+    }
+    if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') {
+      return event.item.text;
+    }
+    if (event.type === 'agent_message' && typeof event.message === 'string') return event.message;
+    if (event.type === 'response.completed' && typeof event.response?.text === 'string') return event.response.text;
+    const text = event.text ?? event.delta ?? event.item?.text ?? event.msg?.text ?? event.message?.content;
+    return typeof text === 'string' ? text : '';
+  } catch {
+    // 非 JSON 行按原文输出
+    return line.endsWith('\n') ? line : `${line}\n`;
+  }
 }
 
 export interface RunOptions {
@@ -38,87 +200,108 @@ export interface RunOptions {
   sandbox?: string;
   signal?: AbortSignal;
   onText?: (text: string) => void;
+  /** 宿主网络审批；network=host 时在启动前调用 */
+  approveNetwork?: () => Promise<void>;
 }
 
-function extractText(line: string, output: BackendConfig['output']): string {
-  if (output !== 'codex-jsonl') return line.endsWith('\n') ? line : `${line}\n`;
-  try {
-    const event = JSON.parse(line) as Record<string, any>;
-    if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') {
-      return event.item.text;
-    }
-    if (event.type === 'agent_message' && typeof event.message === 'string') return event.message;
-    if (event.type === 'response.completed' && typeof event.response?.text === 'string') return event.response.text;
-    const text = event.text ?? event.delta ?? event.item?.text ?? event.msg?.text ?? event.message?.content;
-    if (typeof text === 'string') return text;
-    if (event.type === 'item.completed' && typeof event.item?.text === 'string') return event.item.text;
-  } catch {
-    // 非 JSON 行按原文输出
-  }
-  return '';
+export interface RunResult {
+  text: string;
+  exitCode: number;
+  durationMs: number;
 }
 
 export class AgentRouter {
   private backends: Record<string, BackendConfig>;
   private cwd: string;
+  private spawnImpl: typeof spawn;
+  private pathEnv?: string;
 
-  constructor(cwd: string) {
+  constructor(cwd: string, options: AgentRouterOptions = {}) {
     this.cwd = cwd;
-    this.backends = loadBackends(cwd);
+    this.backends = options.backends ?? discoverBackends(cwd, { pathEnv: options.pathEnv });
+    this.spawnImpl = options.spawn ?? spawn;
+    this.pathEnv = options.pathEnv;
   }
 
-  list(): Array<{ id: string; command: string }> {
-    return Object.entries(this.backends).map(([id, backend]) => ({ id, command: backend.command }));
+  list(): BackendInfo[] {
+    return Object.entries(this.backends).map(([id, backend]) => backendInfo(id, backend, this.pathEnv));
   }
 
-  async run(options: RunOptions): Promise<{ text: string; exitCode: number; durationMs: number }> {
+  backendsConfig(): Record<string, BackendConfig> {
+    return { ...this.backends };
+  }
+
+  async run(options: RunOptions): Promise<RunResult> {
     const backend = this.backends[options.backend];
-    if (!backend) throw new HarnessError('AGENT_BACKEND_NOT_FOUND', `没有配置 agent 后端：${options.backend}`);
+    if (!backend) throw new HarnessError('AGENT_BACKEND_NOT_FOUND', `没有配置 agent 后端：${options.backend}（检查 .harness/agent-backends.json）`);
+    if (!resolveCommand(backend.command, this.pathEnv)) {
+      throw new HarnessError('AGENT_BACKEND_NOT_FOUND', `找不到可执行文件：${backend.command}（PATH 或 agent-backends.json 的 command）`);
+    }
+    if (backend.network === 'host') await options.approveNetwork?.();
+
     const args = backend.args.map((arg) => arg
       .replaceAll('{prompt}', options.prompt)
       .replaceAll('{cwd}', options.cwd)
       .replaceAll('{sandbox}', options.sandbox ?? 'read-only'));
     const started = Date.now();
-    return await new Promise((resolve, reject) => {
-      const child = spawn(backend.command, args, {
+
+    return await new Promise<RunResult>((resolve, reject) => {
+      const spawnOptions: SpawnOptions = {
         cwd: options.cwd,
-        env: process.env,
+        env: { ...process.env, ...(backend.env ?? {}) },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
-      });
+      };
+      const child = this.spawnImpl(backend.command, args, spawnOptions) as ChildProcess;
       let text = '';
       let stderr = '';
       let buffer = '';
-      const timeout = setTimeout(() => child.kill(), backend.timeoutMs ?? 20 * 60_000);
-      const onAbort = () => child.kill();
+      let settled = false;
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        options.signal?.removeEventListener('abort', onAbort);
+        if (error) reject(error);
+        else resolve({ text, exitCode: child.exitCode ?? 0, durationMs: Date.now() - started });
+      };
+      const timeout = setTimeout(() => {
+        child.kill();
+        finish(new HarnessError('AGENT_BACKEND_TIMEOUT', `${backend.command} 超时（${backend.timeoutMs ?? 0}ms）`));
+      }, backend.timeoutMs ?? 20 * 60_000);
+      const onAbort = () => {
+        child.kill();
+        finish(new HarnessError('AGENT_BACKEND_ABORTED', '外部 agent 已取消'));
+      };
       options.signal?.addEventListener('abort', onAbort, { once: true });
-      child.stdout.on('data', (chunk: Buffer) => {
+
+      child.stdout?.on('data', (chunk: Buffer) => {
         buffer += chunk.toString('utf8');
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() ?? '';
         for (const line of lines) {
           const delta = extractText(line, backend.output);
-          if (delta) { text += delta; options.onText?.(delta); }
+          if (delta) {
+            text += delta;
+            options.onText?.(delta);
+          }
         }
       });
-      child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
-      child.on('error', (error) => {
-        clearTimeout(timeout);
-        options.signal?.removeEventListener('abort', onAbort);
-        reject(new HarnessError('AGENT_BACKEND_FAILED', `${backend.command} 启动失败：${error.message}`));
-      });
+      child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+      child.on('error', (error) => finish(new HarnessError('AGENT_BACKEND_FAILED', `${backend.command} 启动失败：${error.message}`)));
       child.on('close', (code) => {
-        clearTimeout(timeout);
-        options.signal?.removeEventListener('abort', onAbort);
         if (buffer) {
           const delta = extractText(buffer, backend.output);
-          if (delta) { text += delta; options.onText?.(delta); }
+          if (delta) {
+            text += delta;
+            options.onText?.(delta);
+          }
         }
         if (code !== 0 && !text) {
-          reject(new HarnessError('AGENT_BACKEND_FAILED', `${backend.command} 退出码 ${code}：${stderr.slice(0, 500)}`));
+          finish(new HarnessError('AGENT_BACKEND_FAILED', `${backend.command} 退出码 ${code}：${stderr.slice(0, 500)}`));
           return;
         }
-        resolve({ text, exitCode: code ?? 0, durationMs: Date.now() - started });
+        finish();
       });
     });
   }
@@ -131,14 +314,23 @@ export class ExternalLlmAdapter implements LlmAdapter {
   private sandbox: string;
   private history: number;
   private approve?: (sandbox: string) => Promise<void>;
+  private approveNetwork?: () => Promise<void>;
 
-  constructor(router: AgentRouter, backend: string, sandbox = 'read-only', history = 20, approve?: (sandbox: string) => Promise<void>) {
+  constructor(
+    router: AgentRouter,
+    backend: string,
+    sandbox = 'read-only',
+    history = 20,
+    approve?: (sandbox: string) => Promise<void>,
+    approveNetwork?: () => Promise<void>,
+  ) {
     this.id = `agent:${backend}`;
     this.router = router;
     this.backend = backend;
     this.sandbox = sandbox;
     this.history = history;
     this.approve = approve;
+    this.approveNetwork = approveNetwork;
   }
 
   async *stream(req: LlmRequest): AsyncGenerator<StreamChunk, void, unknown> {
@@ -159,6 +351,7 @@ export class ExternalLlmAdapter implements LlmAdapter {
       cwd: process.cwd(),
       sandbox: this.sandbox,
       signal: req.signal,
+      approveNetwork: this.approveNetwork,
       onText: (delta) => { queue.push(delta); notify(); },
     }).catch((error) => { failure = error; }).finally(() => { finished = true; notify(); });
     try {
