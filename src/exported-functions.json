@@ -64,6 +64,9 @@
     "readPluginConfig",
     "workspacePluginConfigPath"
   ],
+  "kernel/plugin/schema.ts": [
+    "validatePluginConfig"
+  ],
   "kernel/plugin/types.ts": [],
   "kernel/pricing.ts": [
     "costOf",

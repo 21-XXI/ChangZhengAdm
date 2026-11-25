@@ -127,6 +127,14 @@ export interface WebServerOptions {
   metrics?: Metrics;
   /** 结构化日志 */
   logger?: Logger;
+  /** 插件热重载（id 缺省 = 全部） */
+  reloadPlugins?: (id?: string) => Promise<Array<{ id: string; state: 'loaded' | 'failed'; error?: string }>>;
+  /** 已注册的插件命令 */
+  commands?: () => Array<{ id: string; description?: string }>;
+  /** 执行插件命令 */
+  runCommand?: (id: string, args: string[]) => Promise<void>;
+  /** 更新插件配置（按 schema 校验，持久化并热重载） */
+  updatePluginConfig?: (id: string, config: Record<string, unknown>) => Promise<void>;
 }
 
 interface Runtime {
@@ -495,6 +503,48 @@ export class WebServer {
 
       if (req.method === 'GET' && url.pathname === '/api/plugins') {
         return this.listPlugins(res);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/commands') {
+        return send(res, 200, { commands: this.options.commands?.() ?? [] });
+      }
+
+      if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'commands' && parts[2] && parts[3] === 'run') {
+        if (!this.options.runCommand) return send(res, 501, { error: '没有接入插件命令' });
+        try {
+          const body = await readJson(req, this.maxBodyBytes);
+          const args = Array.isArray(body.args) ? body.args.map((value: unknown) => String(value)) : [];
+          await this.options.runCommand(parts[2], args);
+          return send(res, 200, { ok: true });
+        } catch (error) {
+          return send(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+
+      if (req.method === 'PUT' && parts[0] === 'api' && parts[1] === 'plugins' && parts[2] && parts[3] === 'config') {
+        if (!this.options.updatePluginConfig) return send(res, 501, { error: '没有接入插件配置更新' });
+        try {
+          const body = await readJson(req, this.maxBodyBytes);
+          if (!body.config || typeof body.config !== 'object' || Array.isArray(body.config)) {
+            return send(res, 400, { error: 'config 必须是对象' });
+          }
+          await this.options.updatePluginConfig(parts[2], body.config as Record<string, unknown>);
+          return send(res, 200, { ok: true });
+        } catch (error) {
+          return send(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/plugins/reload') {
+        if (!this.options.reloadPlugins) return send(res, 501, { error: '没有接入插件热重载' });
+        try {
+          const body = await readJson(req, this.maxBodyBytes);
+          const id = typeof body.id === 'string' && body.id ? body.id : undefined;
+          const results = await this.options.reloadPlugins(id);
+          return send(res, 200, { results });
+        } catch (error) {
+          return send(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
       }
 
       if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'plugins' && parts[2] && parts[3] === 'entry') {
@@ -1366,6 +1416,8 @@ export class WebServer {
         overridden: workspaceIds.has(plugin.id),
         state: status.get(plugin.id)?.state ?? (plugin.enabled === false ? 'disabled' : 'unknown'),
         error: status.get(plugin.id)?.error ?? null,
+        config: plugin.config ?? {},
+        configSchema: plugin.configSchema ?? null,
       })),
     });
   }

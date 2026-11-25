@@ -10,10 +10,11 @@
 import { HarnessError } from '../ids.ts';
 import type { ContextHandle, PluginState } from './context.ts';
 import { createPluginContext, createPluginState } from './context.ts';
-import type { PluginEntry, PluginHostOptions, PluginManifest } from './types.ts';
+import type { PluginEntry, HarnessPlugin, PluginHostOptions, PluginManifest } from './types.ts';
 
 interface LoadedPlugin {
   manifest: PluginManifest;
+  plugin: HarnessPlugin;
   handle: ContextHandle;
 }
 
@@ -138,12 +139,82 @@ export class PluginHost {
           logger(`[plugin] ${manifest.id} 加载失败：${message}`);
           continue;
         }
-        this.loaded.push({ manifest, handle });
+        this.loaded.push({ manifest, plugin: entry.plugin, handle });
         this.statuses.push({ id: manifest.id, state: 'loaded' });
       }
     } catch (error) {
       this.disposeLoaded();
       throw error;
+    }
+  }
+
+  /** 热重载：先卸后装；失败时回退旧实例，保证服务不断 */
+  async reload(id?: string): Promise<Array<{ id: string; state: 'loaded' | 'failed'; error?: string }>> {
+    if (this.disposed) throw new HarnessError('PLUGIN_HOST_DISPOSED', '插件宿主已关闭');
+    const targets = id ? this.loaded.filter((item) => item.manifest.id === id) : [...this.loaded];
+    if (id && targets.length === 0) {
+      throw new HarnessError('PLUGIN_NOT_FOUND', `找不到已加载的插件：${id}`);
+    }
+    const logger = this.options.logger ?? ((message: string) => console.log(message));
+    const results: Array<{ id: string; state: 'loaded' | 'failed'; error?: string }> = [];
+
+    for (const target of targets) {
+      const manifestId = target.manifest.id;
+      const oldPlugin = target.plugin;
+      const oldManifest = target.manifest;
+      const oldConfig = { ...(oldManifest.config ?? {}) };
+      target.handle.dispose();
+      try {
+        const entry = this.options.reload
+          ? await this.options.reload(oldManifest)
+          : { manifest: oldManifest, plugin: oldPlugin };
+        if (entry.manifest.id !== manifestId) {
+          throw new HarnessError('PLUGIN_INVALID', `重载后的插件 id 变了：${manifestId} → ${entry.manifest.id}`);
+        }
+        const handle = createPluginContext(this.state, entry.manifest, entry.plugin, logger);
+        try {
+          await entry.plugin.setup(handle.context, { ...(entry.manifest.config ?? {}) });
+        } catch (error) {
+          handle.dispose();
+          throw error;
+        }
+        target.plugin = entry.plugin;
+        target.manifest = entry.manifest;
+        target.handle = handle;
+        this.setStatus(manifestId, 'loaded');
+        results.push({ id: manifestId, state: 'loaded' });
+        logger(`[plugin] ${manifestId} 已热重载`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        // 回退旧实例：热重载失败不应把本来可用的插件弄没
+        try {
+          const handle = createPluginContext(this.state, oldManifest, oldPlugin, logger);
+          await oldPlugin.setup(handle.context, oldConfig);
+          target.plugin = oldPlugin;
+          target.manifest = oldManifest;
+          target.handle = handle;
+          this.setStatus(manifestId, 'failed', `${message}（已回退旧实例）`);
+          results.push({ id: manifestId, state: 'failed', error: message });
+          logger(`[plugin] ${manifestId} 热重载失败，已回退旧实例：${message}`);
+        } catch (fallbackError) {
+          this.loaded = this.loaded.filter((item) => item !== target);
+          const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+          this.setStatus(manifestId, 'failed', `${message}；回退也失败：${fallbackMessage}`);
+          results.push({ id: manifestId, state: 'failed', error: message });
+          logger(`[plugin] ${manifestId} 热重载失败且无法回退：${fallbackMessage}`);
+        }
+      }
+    }
+    return results;
+  }
+
+  private setStatus(id: string, state: 'loaded' | 'failed', error?: string): void {
+    const existing = this.statuses.find((item) => item.id === id);
+    if (existing) {
+      existing.state = state;
+      existing.error = error;
+    } else {
+      this.statuses.push({ id, state, error });
     }
   }
 

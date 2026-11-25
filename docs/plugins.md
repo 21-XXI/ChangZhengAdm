@@ -95,3 +95,10 @@ export default {
 - 新增子域：建 `<domain>/index.ts` 导出 `{ id, setup }`，加入 `core/index.ts` / `workflow/index.ts` 的 `parts`。
 - 新增基础插件：根清单加 `required: true`。
 - 新增用户插件：根清单不加 required，或写工作区清单。
+
+## 热重载 / 命令 / 配置
+
+- `PluginHost.reload(id?)`：先 dispose 旧 handle，再按 `options.reload` 重新 import 入口（带 `?v=` 破坏模块缓存）；新实现 setup 失败会回退旧实例，状态标 failed。
+- CLI `/reload [id]`、Web 插件页「热重载」、`POST /api/plugins/reload` 共用同一条路径。
+- `ctx.commands.register({ id, description, run })`：CLI 输入 `/<id> [args]`，Web 插件页「插件命令」执行；命令 id 不要与内置 `/help`、`/reload` 等冲突。
+- `manifest.configSchema`（极简 properties/required/type/enum）：Web 插件页「配置」按 JSON 编辑，校验后写 `.harness/plugins.json` 并热重载；schema 不完整时仍可保存但不校验。

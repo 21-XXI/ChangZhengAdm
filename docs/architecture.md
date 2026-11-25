@@ -29,6 +29,8 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `logging.ts` / `metrics.ts` | 结构化 JSONL 日志与进程内计数 |
 | `workspace-lock.ts` | 跨会话工作区写锁（陈旧锁接管） |
 | `snapshots.ts` | 写前快照、diff 数据源与恢复 |
+| `plugin/host.ts` | 插件生命周期、热重载与失败回退 |
+| `plugin/schema.ts` | 插件配置 schema 校验 |
 | `compact.ts` / `tokens.ts` | 上下文压力与压缩 |
 | `plugin/` | manifest、context、host、loader |
 

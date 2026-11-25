@@ -24,6 +24,8 @@ export interface PluginManifest {
   /** 基础插件：始终加载，不允许工作区禁用 */
   required?: boolean;
   config?: Record<string, unknown>;
+  /** 插件设置页用的极简 schema（properties/required/type） */
+  configSchema?: import('./schema.ts').ConfigSchema;
   /** 内部字段：清单文件所在目录，用于解析 entry；用户配置里忽略 */
   baseDir?: string;
 }
@@ -107,4 +109,6 @@ export interface PluginHostOptions {
   logger?: (message: string) => void;
   /** 工作区插件加载失败时继续启动；required 插件仍会抛错 */
   continueOnError?: boolean;
+  /** 热重载时重新加载插件入口（可带缓存破坏参数）；缺省则复用旧实例 */
+  reload?: (manifest: PluginManifest) => Promise<PluginEntry>;
 }

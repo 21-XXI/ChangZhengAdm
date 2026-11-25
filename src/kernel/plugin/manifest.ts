@@ -125,6 +125,8 @@ export interface PluginLoadOptions {
   workspace?: string;
   /** 用户插件入口加载失败时回调；required 插件仍抛错 */
   onError?: (manifest: PluginManifest, error: unknown) => void;
+  /** 热重载：给入口 URL 加时间戳，绕过 Node 的模块缓存 */
+  bustCache?: boolean;
 }
 
 /** 动态 import 插件入口；TS 由 Node 24 直接擦除类型，无需构建 */
@@ -151,7 +153,8 @@ export async function loadPluginEntry(
 
   let module: { default?: HarnessPlugin; plugin?: HarnessPlugin };
   try {
-    module = await import(pathToFileURL(target).href);
+    const href = pathToFileURL(target).href;
+    module = await import(options.bustCache ? `${href}?v=${Date.now()}` : href);
   } catch (error) {
     throw new HarnessError(
       'PLUGIN_IMPORT_FAILED',

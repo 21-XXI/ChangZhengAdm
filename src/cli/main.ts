@@ -44,7 +44,8 @@ import { ToolRegistry } from '../kernel/tools/registry.ts';
 import { TokenMeter } from '../kernel/tokens.ts';
 import { PluginHost } from '../kernel/plugin/host.ts';
 import { emitPluginEvent } from '../kernel/plugin/context.ts';
-import { loadPluginEntries, loadPluginManifests } from '../kernel/plugin/manifest.ts';
+import { loadPluginEntries, loadPluginManifests, loadPluginEntry } from '../kernel/plugin/manifest.ts';
+import { validatePluginConfig } from '../kernel/plugin/schema.ts';
 import type { WebServer, WebServerOptions } from '../plugins/web/server.ts';
 import type { HarnessProfile } from '../plugins/core/presets/profile.ts';
 import { buildTools } from '../plugins/core/presets/profile.ts';
@@ -377,6 +378,7 @@ async function main(): Promise<void> {
   const pluginHost = new PluginHost({
     plugins: pluginEntries,
     continueOnError: true,
+    reload: (manifest) => loadPluginEntry(manifest, { root: appRoot, workspace: options.cwd, bustCache: true }),
     logger: (message) => {
       logger.info('plugin.log', { message });
       console.log(message);
@@ -1113,6 +1115,39 @@ async function main(): Promise<void> {
       pluginStatus,
       pluginEvents: emitPlugin,
       pluginRoutes: () => pluginHost.state.routes,
+      commands: () => [...pluginHost.state.commands.values()].map((command) => ({ id: command.id, description: command.description })),
+      runCommand: async (id, args) => {
+        const command = pluginHost.state.commands.get(id);
+        if (!command) throw new HarnessError('COMMAND_NOT_FOUND', `找不到插件命令：${id}`);
+        await command.run(args);
+      },
+      reloadPlugins: (id) => pluginHost.reload(id),
+      updatePluginConfig: async (id, config) => {
+        const entry = pluginEntries.find((item) => item.manifest.id === id);
+        if (!entry) throw new HarnessError('PLUGIN_NOT_FOUND', `找不到插件：${id}`);
+        const validated = validatePluginConfig(entry.manifest.configSchema, config);
+        const configPath = join(options.cwd, '.harness', 'plugins.json');
+        let raw: { version?: number; plugins?: Array<Record<string, unknown>> } = { version: 1, plugins: [] };
+        try {
+          raw = JSON.parse(readFileSync(configPath, 'utf8')) as typeof raw;
+        } catch {
+          // 没有就新建
+        }
+        const plugins = Array.isArray(raw.plugins) ? raw.plugins : [];
+        const existing = plugins.find((plugin) => plugin.id === id);
+        if (existing) {
+          existing.config = { ...((existing.config as Record<string, unknown> | undefined) ?? {}), ...validated };
+        } else {
+          plugins.push({ id, config: validated });
+        }
+        mkdirSync(dirname(configPath), { recursive: true });
+        writeFileSync(configPath, `${JSON.stringify({ version: raw.version ?? 1, plugins }, null, 2)}\n`, 'utf8');
+
+        entry.manifest.config = { ...(entry.manifest.config ?? {}), ...validated };
+        const results = await pluginHost.reload(id);
+        const failure = results.find((result) => result.state === 'failed');
+        if (failure) throw new HarnessError('PLUGIN_RELOAD_FAILED', failure.error ?? '插件配置生效失败');
+      },
       agentBackends: () => agentRouter?.list(options.cwd) ?? [],
       approvalPolicy: options.denyExec ? 'deny' : 'ask',
       forceAskFor,
@@ -1201,7 +1236,7 @@ async function main(): Promise<void> {
 
   let chain = Promise.resolve();
 
-  const handleLine = (raw: string): void => {
+  const handleLine = async (raw: string): Promise<void> => {
     // 审批问答期间，这一行是"y/N"的答案，不能再当成用户输入
     if (approvalState.awaiting) return;
 
@@ -1258,9 +1293,39 @@ async function main(): Promise<void> {
       return;
     }
     if (text === '/help') {
-      console.log('/exit 退出 · /id 会话 id · /compact 手动压缩 · /tokens 上下文压力 · 其余输入发给 agent');
+      const pluginCommands = [...pluginHost.state.commands.values()].map((command) => `/${command.id}${command.description ? `(${command.description})` : ''}`);
+      console.log(
+        `/exit 退出 · /id 会话 id · /compact 手动压缩 · /tokens 上下文压力 · /reload [插件id] 热重载` +
+          (pluginCommands.length ? ` · 插件命令 ${pluginCommands.join(' ')}` : '') +
+          ' · 其余输入发给 agent',
+      );
       process.stdout.write('› ');
       return;
+    }
+    if (text.startsWith('/')) {
+      const [commandId, ...commandArgs] = text.slice(1).trim().split(/\s+/);
+      if (commandId === 'reload') {
+        try {
+          const results = await pluginHost.reload(commandArgs[0]);
+          for (const result of results) {
+            console.log(`${result.state === 'loaded' ? '✓' : '✗'} ${result.id}${result.error ? `：${result.error}` : ''}`);
+          }
+        } catch (error) {
+          console.log(`✗ ${error instanceof Error ? error.message : String(error)}`);
+        }
+        process.stdout.write('› ');
+        return;
+      }
+      const command = pluginHost.state.commands.get(commandId);
+      if (command) {
+        try {
+          await command.run(commandArgs);
+        } catch (error) {
+          console.log(`✗ ${error instanceof Error ? error.message : String(error)}`);
+        }
+        process.stdout.write('› ');
+        return;
+      }
     }
 
     if (runner.isRunning) {

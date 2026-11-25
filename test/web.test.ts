@@ -75,6 +75,9 @@ function startServer(
     agents?: AgentStore;
     metrics?: Metrics;
     authToken?: string;
+    commands?: () => Array<{ id: string; description?: string }>;
+    runCommand?: (id: string, args: string[]) => Promise<void>;
+    updatePluginConfig?: (id: string, config: Record<string, unknown>) => Promise<void>;
   } = {},
 ) {
   const store = new SessionStore(mkdtempSync(join(root, 'srv-')));
@@ -115,6 +118,9 @@ function startServer(
     approvalsPath: options.approvalsPath,
     metrics: options.metrics,
     authToken: options.authToken,
+    commands: options.commands,
+    runCommand: options.runCommand,
+    updatePluginConfig: options.updatePluginConfig,
     agents: options.agents,
     runtimeFactory: (session, ui) =>
       new Agent({
@@ -798,6 +804,47 @@ test('health：返回 ok / uptime / 会话数', async () => {
     assert.ok(body.uptimeMs >= 0);
     assert.equal(body.sessions, 0);
     assert.equal(body.running, 0);
+  } finally {
+    await server.close();
+  }
+});
+
+test('插件配置：PUT 按 schema 入口更新', async () => {
+  const updates: Array<{ id: string; config: Record<string, unknown> }> = [];
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], {
+    updatePluginConfig: async (id, config) => { updates.push({ id, config }); },
+  });
+  const { url } = await server.listen();
+  try {
+    const response = await fetch(`${url}/api/plugins/demo/config`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ config: { mode: 'fast' } }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(updates, [{ id: 'demo', config: { mode: 'fast' } }]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('插件命令：列表与执行路由', async () => {
+  const calls: Array<{ id: string; args: string[] }> = [];
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], {
+    commands: () => [{ id: 'demo', description: '示例命令' }],
+    runCommand: async (id, args) => { calls.push({ id, args }); },
+  });
+  const { url } = await server.listen();
+  try {
+    const list = await fetch(`${url}/api/commands`);
+    assert.deepEqual(await list.json(), { commands: [{ id: 'demo', description: '示例命令' }] });
+    const run = await fetch(`${url}/api/commands/demo/run`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ args: ['a', 'b'] }),
+    });
+    assert.equal(run.status, 200);
+    assert.deepEqual(calls, [{ id: 'demo', args: ['a', 'b'] }]);
   } finally {
     await server.close();
   }

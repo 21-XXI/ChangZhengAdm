@@ -449,6 +449,7 @@ const state = {
   chat: { nodes: [], live: '', reasoning: '', approvals: [], questions: [], running: false, es: null, mode: 'standard', model: '', permission: 'workspace-write', reasoningEffort: undefined, task: null },
   palette: null,
   plugins: [],
+  commands: [],
   pluginRoot: '',
   pluginsRestartRequired: false,
   agents: {},
@@ -2003,13 +2004,67 @@ function applyRunEvent(event) {
 
 async function loadPlugins() {
   try {
-    const data = await api('/api/plugins');
+    const [data, commandData] = await Promise.all([
+      api('/api/plugins'),
+      api('/api/commands').catch(() => ({ commands: [] })),
+    ]);
     state.plugins = data.plugins || [];
     state.pluginRoot = data.root || '';
+    state.commands = commandData.commands || [];
   } catch {
     state.plugins = [];
+    state.commands = [];
   }
   render();
+}
+
+async function reloadPlugin(plugin) {
+  try {
+    const data = await api('/api/plugins/reload', {
+      method: 'POST',
+      body: { id: plugin.id },
+    });
+    const result = (data.results || [])[0];
+    if (result && result.state === 'loaded') toast(`${plugin.title || plugin.id} 已热重载`);
+    else toast(`${plugin.title || plugin.id} 重载失败：${result?.error || '未知错误'}`, true);
+    await loadPlugins();
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+async function runPluginCommand(command) {
+  const raw = typeof window.prompt === 'function' ? window.prompt(`/${command.id} 参数（空格分隔，可留空）`, '') : '';
+  if (raw === null || raw === undefined) return;
+  try {
+    await api(`/api/commands/${encodeURIComponent(command.id)}/run`, {
+      method: 'POST',
+      body: { args: String(raw).trim() ? String(raw).trim().split(/\s+/) : [] },
+    });
+    toast(`/${command.id} 已执行`);
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+async function editPluginConfig(plugin) {
+  const draft = JSON.stringify(plugin.config || {}, null, 2);
+  const raw = typeof window.prompt === 'function' ? window.prompt(`编辑 ${plugin.id} 的配置（JSON，按 schema 校验）`, draft) : null;
+  if (raw === null || raw === undefined) return;
+  let config;
+  try {
+    config = JSON.parse(raw);
+  } catch (error) {
+    toast(`JSON 不合法：${error.message}`, true);
+    return;
+  }
+  try {
+    await api(`/api/plugins/${encodeURIComponent(plugin.id)}/config`, { method: 'PUT', body: { config } });
+    toast(`${plugin.title || plugin.id} 配置已保存并热重载`);
+    await loadPlugins();
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
 }
 
 async function togglePlugin(plugin) {
@@ -2160,7 +2215,9 @@ function renderPlugins() {
               plugin.state === 'failed' ? el('span', { class: 'chip', 'data-tone': 'warn' }, '加载失败') : null,
               plugin.state === 'loaded' ? el('span', { class: 'chip' }, '已加载') : null,
               !plugin.builtin ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => openPluginEditor(plugin) }, '编辑') : null,
-              !plugin.builtin && !plugin.required ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => uninstallPlugin(plugin) }, '卸载') : null),
+              !plugin.builtin && !plugin.required ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => uninstallPlugin(plugin) }, '卸载') : null,
+              plugin.state === 'loaded' ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => reloadPlugin(plugin) }, '热重载') : null,
+              plugin.configSchema ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => editPluginConfig(plugin) }, '配置') : null),
             el('div', { class: 'hint-line' }, plugin.description || ''),
             plugin.error ? el('div', { class: 'hint-line', 'data-tone': 'warn' }, `错误：${plugin.error}`) : null,
             plugin.entry ? el('div', { class: 'hint-line plugin-entry' }, `入口：${plugin.entry}`) : null,
@@ -2182,6 +2239,17 @@ function renderPlugins() {
             el('span', { class: 'knob' }),
             el('span', {}, plugin.required ? '基础' : (plugin.enabled ? '已启用' : '已禁用'))));
       }))));
+  }
+
+  if (state.commands.length > 0) {
+    inner.append(el('section', { class: 'settings-group' },
+      el('div', { class: 'settings-head' }, el('h2', {}, '插件命令'), el('span', {}, `${state.commands.length} 个`)),
+      el('div', { class: 'plugin-list' }, ...state.commands.map((command) =>
+        el('div', { class: 'plugin-row' },
+          el('div', { class: 'plugin-main' },
+            el('div', { class: 'plugin-title' }, el('span', {}, `/${command.id}`)),
+            el('div', { class: 'hint-line' }, command.description || '插件注册的命令')),
+          el('button', { class: 'ghost-btn', type: 'button', onclick: () => runPluginCommand(command) }, '运行'))))));
   }
 
   return wrap;
