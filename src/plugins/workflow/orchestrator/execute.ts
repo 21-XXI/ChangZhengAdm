@@ -42,6 +42,8 @@ export interface ExecuteDeps {
   /** 验收失败后追加几轮修复，默认 2 */
   maxRetries?: number;
   maxStepsPerNode?: number;
+  /** 独立分支最多同时跑几个节点（默认 2，1 = 串行） */
+  maxParallelNodes?: number;
   onEvent?: (event: OrchestratorEvent) => void;
   /** 外部 agent 执行器（Codex/DSH 节点） */
   runExternal?: (options: {
@@ -313,24 +315,24 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
 
   // 外部取消（长程任务里用户按了中断）：中断当前节点的轮次，并让剩余节点直接失败，
   // 而不是"假装它们没跑"。这样账本与运行状态仍然自洽。
-  let activeAgent: Agent | null = null;
+  const activeAgents = new Set<Agent>();
   const onAbort = (): void => {
     controller.abort();
-    activeAgent?.abort('user');
+    for (const agent of activeAgents) agent.abort('user');
   };
   if (deps.signal?.aborted) controller.abort();
   deps.signal?.addEventListener('abort', onAbort, { once: true });
 
-  for (const node of order) {
+  const executeNode = async (node: TaskNode): Promise<void> => {
     const record = byNodeId.get(node.id)!;
     // 续跑：已经通过/无需验收的节点直接跳过，保留账本与 artifact
-    if (record.status === 'passed' || record.status === 'unverified') continue;
+    if (record.status === 'passed' || record.status === 'unverified') return;
     if (controller.signal.aborted) {
       record.status = 'failed';
       record.error = '运行已中断';
       record.endedAt = new Date().toISOString();
       deps.onEvent?.({ type: 'node-end', nodeId: node.id, status: 'failed', ledger: record.ledger });
-      continue;
+      return;
     }
     if (node.role?.backend && node.role.backend !== 'llm') {
       record.profile = node.role.name ?? node.id;
@@ -389,7 +391,7 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
       }
       record.endedAt = new Date().toISOString();
       deps.onEvent?.({ type: 'node-end', nodeId: node.id, status: record.status, ledger: record.ledger });
-      continue;
+      return;
     }
 
     const profile = resolveNodeProfile(node, baseAgent);
@@ -404,7 +406,7 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
       record.status = 'blocked';
       record.error = `上游 ${failedDependency} 未通过`;
       deps.onEvent?.({ type: 'node-end', nodeId: node.id, status: 'blocked', ledger: record.ledger });
-      continue;
+      return;
     }
 
     record.status = 'running';
@@ -461,7 +463,7 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
       onToolResult: (result) =>
         deps.onEvent?.({ type: 'node-tool', nodeId: node.id, name: result.name, isError: result.isError }),
     });
-    activeAgent = agent;
+    activeAgents.add(agent);
 
     const upstream = node.dependsOn.map((dependency) => byNodeId.get(dependency)!);
     // 节点没写验收时，回落到 profile 上的 acceptance。
@@ -512,7 +514,7 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
       record.status = 'failed';
       record.error = err instanceof Error ? err.message : String(err);
     }
-    activeAgent = null;
+    activeAgents.delete(agent);
 
     const usage = sumUsage(session);
     record.artifact = record.artifact ?? extractArtifact(session);
@@ -537,8 +539,48 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
       run.ledger.costUsd = (run.ledger.costUsd ?? 0) + record.ledger.costUsd;
     }
     deps.onRunUpdate?.(run);
+  };
+
+  const envParallel = Number(process.env.HARNESS_MAX_PARALLEL_NODES ?? 2);
+  const maxParallelNodes = Math.max(
+    1,
+    Math.min(8, deps.maxParallelNodes ?? (Number.isFinite(envParallel) && envParallel > 0 ? envParallel : 2)),
+  );
+  const finished = new Set<string>();
+  const runningNodes = new Set<string>();
+  const running = new Set<Promise<void>>();
+  for (const node of order) {
+    const status = byNodeId.get(node.id)!.status;
+    if (status === 'passed' || status === 'unverified') finished.add(node.id);
   }
 
+  while (finished.size < order.length) {
+    for (const node of order) {
+      if (finished.has(node.id) || runningNodes.has(node.id)) continue;
+      if (runningNodes.size >= maxParallelNodes) break;
+      if (!node.dependsOn.every((dependency) => finished.has(dependency))) continue;
+      runningNodes.add(node.id);
+      let task: Promise<void>;
+      task = executeNode(node).finally(() => {
+        runningNodes.delete(node.id);
+        finished.add(node.id);
+        running.delete(task);
+      });
+      running.add(task);
+    }
+    if (running.size === 0) {
+      // 无环图理论上不会走到这里；兜底避免死循环
+      for (const node of order) {
+        if (finished.has(node.id)) continue;
+        const record = byNodeId.get(node.id)!;
+        record.status = 'failed';
+        record.error = '依赖无法满足';
+        finished.add(node.id);
+      }
+      break;
+    }
+    await Promise.race(running);
+  }
   run.status = run.nodes.every((node) => node.status === 'passed' || node.status === 'unverified')
     ? 'completed'
     : 'failed';

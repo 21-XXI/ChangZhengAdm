@@ -75,6 +75,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 - 计划器输出 role；非法则回退单节点。
 - 旧图 `profile` 自动迁移成 `role.name`。
 - 执行器按 role 覆盖模式 agent。
+- 独立分支按依赖就绪并行（默认 2，`HARNESS_MAX_PARALLEL_NODES` 可调，1=串行）；写路径有工作区锁。
 - 外部后端走 `agent-router`，验收失败带失败信息重试。
 
 ## 插件边界

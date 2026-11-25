@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **302 个测试全绿**
-- 源码约 **21,101 行**（TS 16,448 + 前端 4,653）
-- 测试约 **8,134 行**
+- **304 个测试全绿**
+- 源码约 **21,145 行**（TS 16,492 + 前端 4,653）
+- 测试约 **8,220 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -73,7 +73,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 
 `profiles.json`、`--profile`、角色配置已从代码里删除；旧命令行参数仍被忽略，旧模型名会自动迁移。
 
-环境变量：`HARNESS_SESSION_SEGMENT_BYTES`（会话分段阈值，默认 8 MiB）、`HARNESS_MEMORY_RETENTION_DAYS`（Episode 保留天数，默认 90，0=不归档）、`HARNESS_SANDBOX_NETWORK=host`（共享宿主网络，shell 逐次审批）、`HARNESS_SANDBOX_READ_ROOTS`（额外只读根，按系统路径分隔符拆分）、`HARNESS_PRICE_INPUT_PER_M` / `HARNESS_PRICE_OUTPUT_PER_M`（没有 pricing.json 时的全局单价）、`HARNESS_LOG_LEVEL`（debug/info/warn/error）。
+环境变量：`HARNESS_SESSION_SEGMENT_BYTES`（会话分段阈值，默认 8 MiB）、`HARNESS_MEMORY_RETENTION_DAYS`（Episode 保留天数，默认 90，0=不归档）、`HARNESS_SANDBOX_NETWORK=host`（共享宿主网络，shell 逐次审批）、`HARNESS_SANDBOX_READ_ROOTS`（额外只读根，按系统路径分隔符拆分）、`HARNESS_PRICE_INPUT_PER_M` / `HARNESS_PRICE_OUTPUT_PER_M`（没有 pricing.json 时的全局单价）、`HARNESS_LOG_LEVEL`（debug/info/warn/error）、`HARNESS_MAX_PARALLEL_NODES`（图节点并发度，默认 2）。
 
 本地安全边界：Web 服务只绑 `127.0.0.1`，并校验 `Host`（只接受 loopback，挡 DNS rebinding）与写请求的 `Origin`（挡跨站 CSRF），请求体默认上限 8 MiB。
 
@@ -104,6 +104,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - `GET /api/health`：uptime / 会话数 / 运行中数量；关服务会先中断运行中的 turn
 - `GET /api/metrics`：进程内计数（会话、轮次、工具、错误、token）；日志带 `traceId`（session:turn）
 - `--resume-run <runId>`：从 `.harness/runs/<id>.json` 断点续跑，已通过/无需验收节点跳过，保留 artifact 与账本
+- 任务图独立分支默认并行 2 个节点（`HARNESS_MAX_PARALLEL_NODES` 或 `maxParallelNodes` 可调；1=串行），汇聚节点等全部依赖
 - 文件工具（write/edit/apply_patch）持工作区写锁，跨会话不会同时覆盖；锁陈旧（进程已死）自动接管
 
 ## 文档
