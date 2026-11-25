@@ -33,4 +33,15 @@ contextBridge.exposeInMainWorld('adm', {
     ipcRenderer.on('splash-status', listener);
     return () => ipcRenderer.removeListener('splash-status', listener);
   },
+  externalApps: () => ipcRenderer.invoke('external-app:list'),
+  externalAppStart: (request) => ipcRenderer.invoke('external-app:start', request),
+  externalAppMove: (request) => ipcRenderer.invoke('external-app:move', request),
+  externalAppScreenshot: (request) => ipcRenderer.invoke('external-app:screenshot', request),
+  externalAppStop: (request) => ipcRenderer.invoke('external-app:stop', request),
+  externalAppDetach: (request) => ipcRenderer.invoke('external-app:detach', request),
+  onExternalAppStatus: (handler) => {
+    const listener = (_event, data) => handler(data);
+    ipcRenderer.on('external-app:status', listener);
+    return () => ipcRenderer.removeListener('external-app:status', listener);
+  },
 });
