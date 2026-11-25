@@ -452,6 +452,7 @@ const state = {
   providerKeySet: {},
   providersDefault: null,
   providersLoading: false,
+  externalConsole: { runId: null, text: '', status: 'idle', error: '', es: null },
   plugins: [],
   commands: [],
   pluginRoot: '',
@@ -3455,6 +3456,8 @@ function renderAgents() {
       field('压缩阈值（0–1）', numberOf(agent.compaction?.thresholdRatio ?? 0.75, (value) => { agent.compaction = { ...(agent.compaction || {}), thresholdRatio: value }; })),
       field('压缩保留（0–1）', numberOf(agent.compaction?.retainRatio ?? 0.16, (value) => { agent.compaction = { ...(agent.compaction || {}), retainRatio: value }; })))));
 
+  inner.append(externalConsoleSection());
+
   inner.append(el('div', { class: 'form-row' },
     el('button', { class: 'send-btn', type: 'button', onclick: saveAgents }, '保存 Agent 配置'),
     el('span', { class: 'hint-line' }, '保存写入 .harness/agents.json；基础插件与模式插件仍由「插件」页管理')));
@@ -4000,6 +4003,123 @@ function providersSection() {
       el('button', { class: 'ghost-btn', type: 'button', onclick: () => testProvider(id) }, '测试')));
   }
   wrap.append(list);
+  return wrap;
+}
+
+async function startExternalConsole() {
+  const backend = document.getElementById('external-console-backend')?.value ?? '';
+  const prompt = document.getElementById('external-console-prompt')?.value ?? '';
+  const allowNetwork = Boolean(document.getElementById('external-console-network')?.checked);
+  const allowWrite = Boolean(document.getElementById('external-console-write')?.checked);
+  if (!backend || !prompt.trim()) {
+    toast('先选后端并输入任务', true);
+    return;
+  }
+  try {
+    const data = await api('/api/external/console', {
+      method: 'POST',
+      body: { backend, prompt, allowNetwork, allowWrite },
+    });
+    const run = data.run;
+    state.externalConsole = { runId: run.id, text: run.text || '', status: 'running', error: '', es: null };
+    attachConsoleStream(run.id);
+    renderMain();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function attachConsoleStream(runId) {
+  if (state.externalConsole.es) state.externalConsole.es.close();
+  const es = new EventSource(withToken(`/api/external/console/${runId}/stream`));
+  state.externalConsole.es = es;
+  es.addEventListener('snapshot', (event) => {
+    const data = JSON.parse(event.data);
+    if (!data.run) return;
+    state.externalConsole.text = data.run.text || '';
+    state.externalConsole.status = data.run.status;
+    state.externalConsole.error = data.run.error || '';
+    const output = document.getElementById('external-console-output');
+    if (output) output.textContent = state.externalConsole.text;
+    if (data.run.status !== 'running') finishConsoleStream();
+  });
+  es.addEventListener('text', (event) => {
+    const data = JSON.parse(event.data);
+    if (typeof data.text !== 'string') return;
+    state.externalConsole.text += data.text;
+    const output = document.getElementById('external-console-output');
+    if (output) {
+      output.textContent += data.text;
+      output.scrollTop = output.scrollHeight;
+    }
+  });
+  es.addEventListener('status', (event) => {
+    const data = JSON.parse(event.data);
+    if (!data.run) return;
+    state.externalConsole.status = data.run.status;
+    state.externalConsole.error = data.run.error || '';
+    state.externalConsole.text = data.run.text || state.externalConsole.text;
+    if (data.run.status !== 'running') finishConsoleStream();
+  });
+  es.onerror = () => {
+    if (state.externalConsole.status === 'running') return;
+    finishConsoleStream();
+  };
+}
+
+function finishConsoleStream() {
+  if (state.externalConsole.es) {
+    state.externalConsole.es.close();
+    state.externalConsole.es = null;
+  }
+  renderMain();
+}
+
+async function stopExternalConsole() {
+  if (!state.externalConsole.runId) return;
+  try {
+    await api(`/api/external/console/${encodeURIComponent(state.externalConsole.runId)}/stop`, { method: 'POST' });
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function externalConsoleSection() {
+  const wrap = el('div', { class: 'settings-group' });
+  wrap.append(el('div', { class: 'settings-head' },
+    el('h2', {}, '外部 CLI 控制台'),
+    el('span', { class: 'hint-line' }, '在应用内运行 Codex/Claude 等命令；输出实时回传，可停止')));
+  const backends = (state.agentBackends || []).filter((item) => item.available !== false);
+  const selected = state.externalConsole.backend || backends[0]?.id || '';
+  const select = el('select', { class: 'question-input', id: 'external-console-backend' },
+    ...backends.map((item) => el('option', {
+      value: item.id,
+      selected: item.id === selected ? 'selected' : null,
+    }, `${item.title || item.id}${item.network === 'host' ? ' · 联网' : ''}`)));
+  const prompt = el('textarea', {
+    class: 'question-input',
+    id: 'external-console-prompt',
+    placeholder: '给外部 CLI 的任务，例如：修复 src/foo.ts 的测试失败',
+  });
+  const network = el('input', { type: 'checkbox', id: 'external-console-network', checked: '1' });
+  const write = el('input', { type: 'checkbox', id: 'external-console-write' });
+  const running = state.externalConsole.status === 'running';
+  wrap.append(
+    el('div', { class: 'form-row' }, select),
+    el('div', { class: 'form-row' }, prompt),
+    el('div', { class: 'settings-inline' },
+      el('label', { class: 'hint-line' }, network, ' 允许联网（外部 CLI 需要访问自己的 API）'),
+      el('label', { class: 'hint-line' }, write, ' 允许写工作区')),
+    el('div', { class: 'settings-inline' },
+      el('button', { class: 'send-btn', type: 'button', disabled: running ? 'disabled' : null, onclick: startExternalConsole }, '启动'),
+      el('button', { class: 'ghost-btn', type: 'button', disabled: running ? null : 'disabled', onclick: stopExternalConsole }, '停止')),
+    el('div', { class: 'hint-line' }, `状态：${state.externalConsole.status}${state.externalConsole.error ? ` · ${state.externalConsole.error}` : ''}`),
+    el('pre', {
+      id: 'external-console-output',
+      class: 'snapshot-diff-col',
+      style: 'max-height:320px;overflow:auto;white-space:pre-wrap;',
+    }, state.externalConsole.text),
+  );
   return wrap;
 }
 

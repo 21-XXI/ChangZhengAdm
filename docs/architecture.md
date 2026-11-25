@@ -32,6 +32,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `plugin/host.ts` | 插件生命周期、热重载与失败回退 |
 | `plugin/schema.ts` | 插件配置 schema 校验 |
 | `core/llm/providers.ts` | 供应商配置/解析（OpenAI 兼容、Anthropic、Gemini、本地） |
+| `agent-router/console.ts` | 应用内外部 CLI 控制台（流式/停止/并发上限） |
 | `web/i18n.js` | 中英界面文案与语言持久化 |
 | `compact.ts` / `tokens.ts` | 上下文压力与压缩 |
 | `plugin/` | manifest、context、host、loader |

@@ -372,6 +372,9 @@ async function main(): Promise<void> {
         sandbox: options.sandboxMode,
       };
     }
+    if (entry.manifest.id === 'agent-router') {
+      entry.manifest.config = { ...(entry.manifest.config ?? {}), cwd: options.cwd };
+    }
   }
   const logger = createLogger({ file: join(options.cwd, '.harness', 'logs', 'harness.jsonl') });
   const metrics = new Metrics();

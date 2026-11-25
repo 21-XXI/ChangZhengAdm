@@ -40,6 +40,26 @@
 - 任务图角色编辑：执行后端选外部 agent。
 - 写工作区需要勾选「外部 agent 写工作区」；否则 CLI 走审批，Web 直接拒绝。
 
+## 应用内控制台（壳的前置能力）
+
+Agent 页底部「外部 CLI 控制台」可以直接运行选中的 CLI：
+
+- 选择 backend（PATH 自动发现 + 配置覆盖）；
+- 输入任务，勾选是否允许联网/写工作区，启动后实时回显 stdout；
+- 可随时停止；状态为 `running / done / error / stopped`，错误与退出码可见；
+- 同一时刻最多 2 个控制台任务（`ExternalConsole` 默认并发），历史保留最近 20 条。
+
+API（都需要 Web 访问令牌）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/external/console` | `{backend,prompt,allowNetwork,allowWrite}` → `{run}` |
+| GET | `/api/external/console/:id` | 当前快照 |
+| GET | `/api/external/console/:id/stream` | SSE：`snapshot` / `text` / `status` |
+| POST | `/api/external/console/:id/stop` | 停止 |
+
+注意：Web 没有逐次弹窗通道，联网/写工作区由启动前勾选授权；交互式 CLI 仍逐次审批。
+
 ## 安全
 
 - 外部 agent 的命令不逐条经过 harness 审批。
