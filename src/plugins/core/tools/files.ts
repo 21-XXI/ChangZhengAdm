@@ -6,13 +6,14 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { HarnessError } from '../../../kernel/ids.ts';
 import { SnapshotStore } from '../../../kernel/snapshots.ts';
+import { WorkspaceLock } from '../../../kernel/workspace-lock.ts';
 import { resolveInsideWorkspace } from '../../../kernel/path.ts';
 import type { FsScope } from '../../../kernel/scope.ts';
 import { assertScope, UNRESTRICTED_SCOPE } from '../../../kernel/scope.ts';
-import type { ToolDef } from '../../../kernel/tools/registry.ts';
+import type { ToolContext, ToolDef } from '../../../kernel/tools/registry.ts';
 import { defineTool } from '../../../kernel/tools/registry.ts';
 
 const MAX_READ_CHARS = 80_000;
@@ -31,6 +32,17 @@ export function createFileTools(options: FileToolOptions = {}): {
 } {
   const readOnly = options.readOnly === true;
   const scope = options.scope ?? UNRESTRICTED_SCOPE;
+
+  /** 写路径统一串行化：跨会话/并行节点不会同时覆盖同一工作区 */
+  const withWriteLock = async <T>(ctx: ToolContext, fn: () => T | Promise<T>): Promise<T> => {
+    const lock = new WorkspaceLock({ dir: join(ctx.cwd, '.harness', 'locks') });
+    const release = await lock.acquire(ctx.cwd, { sessionId: ctx.sessionId });
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  };
 
   const readTool = defineTool<{ path: string; offset?: number; limit?: number }>({
     name: 'read',
@@ -110,19 +122,21 @@ export function createFileTools(options: FileToolOptions = {}): {
       if (readOnly) throw new HarnessError('SANDBOX_READ_ONLY', '当前处于 read-only 沙箱模式，禁止写文件');
       const target = resolveInsideWorkspace(ctx.cwd, args.path);
       assertScope(scope, relative(ctx.cwd, target), 'write');
-      const existed = existsSync(target);
-      if (existed && statSync(target).isDirectory()) {
-        throw new HarnessError('IS_DIRECTORY', `${args.path} 是目录`);
-      }
-      // 写前快照：改坏了能回滚；快照失败则拒绝写
-      new SnapshotStore({ workspace: ctx.cwd }).capture(
-        ctx.sessionId,
-        target,
-        existed ? readFileSync(target, 'utf8') : null,
-      );
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, args.content, 'utf8');
-      return { path: args.path, bytes: Buffer.byteLength(args.content, 'utf8'), created: !existed };
+      return withWriteLock(ctx, () => {
+        const existed = existsSync(target);
+        if (existed && statSync(target).isDirectory()) {
+          throw new HarnessError('IS_DIRECTORY', `${args.path} 是目录`);
+        }
+        // 写前快照：改坏了能回滚；快照失败则拒绝写
+        new SnapshotStore({ workspace: ctx.cwd }).capture(
+          ctx.sessionId,
+          target,
+          existed ? readFileSync(target, 'utf8') : null,
+        );
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, args.content, 'utf8');
+        return { path: args.path, bytes: Buffer.byteLength(args.content, 'utf8'), created: !existed };
+      });
     },
     render(_args, value) {
       const v = value as { path: string; bytes: number; created: boolean };
@@ -156,22 +170,24 @@ export function createFileTools(options: FileToolOptions = {}): {
       assertScope(scope, relative(ctx.cwd, target), 'write');
       if (!existsSync(target)) throw new HarnessError('FILE_NOT_FOUND', `文件不存在：${args.path}`);
 
-      const original = readFileSync(target, 'utf8');
-      const count = original.split(args.old_string).length - 1;
-      if (count === 0) {
-        throw new HarnessError('EDIT_NO_MATCH', `在 ${args.path} 里找不到待替换的原文`);
-      }
-      if (count > 1 && !args.replace_all) {
-        throw new HarnessError('EDIT_AMBIGUOUS', `原文在 ${args.path} 里出现 ${count} 次，请加长上下文或使用 replace_all`);
-      }
+      return withWriteLock(ctx, () => {
+        const original = readFileSync(target, 'utf8');
+        const count = original.split(args.old_string).length - 1;
+        if (count === 0) {
+          throw new HarnessError('EDIT_NO_MATCH', `在 ${args.path} 里找不到待替换的原文`);
+        }
+        if (count > 1 && !args.replace_all) {
+          throw new HarnessError('EDIT_AMBIGUOUS', `原文在 ${args.path} 里出现 ${count} 次，请加长上下文或使用 replace_all`);
+        }
 
-      const updated = args.replace_all
-        ? original.split(args.old_string).join(args.new_string)
-        : original.replace(args.old_string, args.new_string);
-      new SnapshotStore({ workspace: ctx.cwd }).capture(ctx.sessionId, target, original);
-      writeFileSync(target, updated, 'utf8');
+        const updated = args.replace_all
+          ? original.split(args.old_string).join(args.new_string)
+          : original.replace(args.old_string, args.new_string);
+        new SnapshotStore({ workspace: ctx.cwd }).capture(ctx.sessionId, target, original);
+        writeFileSync(target, updated, 'utf8');
 
-      return { path: args.path, replacements: args.replace_all ? count : 1 };
+        return { path: args.path, replacements: args.replace_all ? count : 1 };
+      });
     },
     render(_args, value) {
       const v = value as { path: string; replacements: number };
@@ -210,34 +226,36 @@ export function createFileTools(options: FileToolOptions = {}): {
       }
       if (args.edits.length > 20) throw new HarnessError('PATCH_INVALID', '一次最多 20 处修改');
 
-      const planned = new Map<string, { label: string; content: string }>();
-      for (const [index, edit] of args.edits.entries()) {
-        if (!edit || typeof edit.path !== 'string' || typeof edit.old_string !== 'string' || typeof edit.new_string !== 'string') {
-          throw new HarnessError('PATCH_INVALID', `edits[${index}] 需要 path / old_string / new_string`);
+      return withWriteLock(ctx, () => {
+        const planned = new Map<string, { label: string; content: string }>();
+        for (const [index, edit] of args.edits.entries()) {
+          if (!edit || typeof edit.path !== 'string' || typeof edit.old_string !== 'string' || typeof edit.new_string !== 'string') {
+            throw new HarnessError('PATCH_INVALID', `edits[${index}] 需要 path / old_string / new_string`);
+          }
+          const target = resolveInsideWorkspace(ctx.cwd, edit.path);
+          assertScope(scope, relative(ctx.cwd, target), 'write');
+          if (!existsSync(target)) throw new HarnessError('FILE_NOT_FOUND', `edits[${index}] 文件不存在：${edit.path}`);
+          const entry = planned.get(target) ?? { label: edit.path, content: readFileSync(target, 'utf8') };
+          const count = entry.content.split(edit.old_string).length - 1;
+          if (count === 0) throw new HarnessError('EDIT_NO_MATCH', `edits[${index}] 在 ${entry.label} 里找不到原文`);
+          if (count > 1) {
+            throw new HarnessError('EDIT_AMBIGUOUS', `edits[${index}] 原文在 ${entry.label} 里出现 ${count} 次，请加长上下文`);
+          }
+          entry.content = entry.content.replace(edit.old_string, edit.new_string);
+          planned.set(target, entry);
         }
-        const target = resolveInsideWorkspace(ctx.cwd, edit.path);
-        assertScope(scope, relative(ctx.cwd, target), 'write');
-        if (!existsSync(target)) throw new HarnessError('FILE_NOT_FOUND', `edits[${index}] 文件不存在：${edit.path}`);
-        const entry = planned.get(target) ?? { label: edit.path, content: readFileSync(target, 'utf8') };
-        const count = entry.content.split(edit.old_string).length - 1;
-        if (count === 0) throw new HarnessError('EDIT_NO_MATCH', `edits[${index}] 在 ${entry.label} 里找不到原文`);
-        if (count > 1) {
-          throw new HarnessError('EDIT_AMBIGUOUS', `edits[${index}] 原文在 ${entry.label} 里出现 ${count} 次，请加长上下文`);
-        }
-        entry.content = entry.content.replace(edit.old_string, edit.new_string);
-        planned.set(target, entry);
-      }
 
-      // 全部校验通过后才落盘；落盘前统一快照
-      const snapshots = new SnapshotStore({ workspace: ctx.cwd });
-      for (const target of planned.keys()) {
-        snapshots.capture(ctx.sessionId, target, readFileSync(target, 'utf8'));
-      }
-      for (const [target, entry] of planned) writeFileSync(target, entry.content, 'utf8');
-      return {
-        files: [...planned.values()].map((entry) => entry.label),
-        replacements: args.edits.length,
-      };
+        // 全部校验通过后才落盘；落盘前统一快照
+        const snapshots = new SnapshotStore({ workspace: ctx.cwd });
+        for (const target of planned.keys()) {
+          snapshots.capture(ctx.sessionId, target, readFileSync(target, 'utf8'));
+        }
+        for (const [target, entry] of planned) writeFileSync(target, entry.content, 'utf8');
+        return {
+          files: [...planned.values()].map((entry) => entry.label),
+          replacements: args.edits.length,
+        };
+      });
     },
     render(_args, value) {
       const v = value as { files: string[]; replacements: number };

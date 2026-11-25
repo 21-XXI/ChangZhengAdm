@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **299 个测试全绿**
-- 源码约 **20,940 行**（TS 16,287 + 前端 4,653）
-- 测试约 **8,019 行**
+- **302 个测试全绿**
+- 源码约 **21,101 行**（TS 16,448 + 前端 4,653）
+- 测试约 **8,134 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -64,6 +64,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 | `.harness/index.sqlite` | 派生索引：会话列表/搜索、Episode/Lesson 检索（可重建） |
 | `.harness/pricing.json` | 模型定价（每百万 token 美元），用于成本核算与预算 |
 | `.harness/logs/harness.jsonl` | 结构化日志（按大小轮转，字段脱敏） |
+| `.harness/locks/` | 工作区写锁（跨会话/并行节点串行化文件写入） |
 | `.harness/memory/settings.json` | 归档学习是否允许消耗模型 token（默认关闭） |
 | `.harness/instructions.md`（或根 `AGENTS.md`） | 项目约定，注入系统提示词的稳定段 |
 | `.harness/sessions/` | 会话 JSONL（超过阈值自动切 `.seg-*` 分段） |
@@ -102,6 +103,8 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - Agent 页：三模式配置；外部 agent 写权限
 - `GET /api/health`：uptime / 会话数 / 运行中数量；关服务会先中断运行中的 turn
 - `GET /api/metrics`：进程内计数（会话、轮次、工具、错误、token）；日志带 `traceId`（session:turn）
+- `--resume-run <runId>`：从 `.harness/runs/<id>.json` 断点续跑，已通过/无需验收节点跳过，保留 artifact 与账本
+- 文件工具（write/edit/apply_patch）持工作区写锁，跨会话不会同时覆盖；锁陈旧（进程已死）自动接管
 
 ## 文档
 

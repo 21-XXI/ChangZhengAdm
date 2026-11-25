@@ -27,6 +27,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `indexdb.ts` | SQLite 派生索引（会话/Episode/Lesson 检索，可重建） |
 | `pricing.ts` | 模型定价与成本折算（无价格时返回 null） |
 | `logging.ts` / `metrics.ts` | 结构化 JSONL 日志与进程内计数 |
+| `workspace-lock.ts` | 跨会话工作区写锁（陈旧锁接管） |
 | `compact.ts` / `tokens.ts` | 上下文压力与压缩 |
 | `plugin/` | manifest、context、host、loader |
 
@@ -96,6 +97,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `.harness/index.sqlite` | 派生索引（JSONL 仍是真相，可重建） |
 | `.harness/pricing.json` | 模型定价（成本与预算） |
 | `.harness/logs/harness.jsonl` | 结构化日志（轮转 + 脱敏） |
+| `.harness/locks/` | 工作区写锁 |
 | `.harness/instructions.md` | 项目约定（可选；根 `AGENTS.md` 也读） |
 | `.harness/runs/` | 运行账本 |
 | `.harness/tasks/` | 任务图 |

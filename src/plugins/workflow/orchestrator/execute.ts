@@ -58,6 +58,8 @@ export interface ExecuteDeps {
   kind?: Run['kind'];
   /** 外部取消：中断当前节点并停止派发后续节点 */
   signal?: AbortSignal;
+  /** 另一份已落盘的运行：断点续跑时恢复节点状态与账本 */
+  resume?: Run;
   /** 已知定价时把节点 usage 折算成成本 */
   pricing?: import('../../../kernel/pricing.ts').PricingTable;
   /** 派生这些节点会话的编排会话 id（长程任务用；侧栏据此隐藏内部会话） */
@@ -270,24 +272,41 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
   const maxRetries = deps.maxRetries ?? 2;
   const controller = new AbortController();
 
-  const run: Run = {
-    id: deps.runId ?? `run_${Date.now().toString(36)}`,
-    graphId: graph.id,
-    brief: graph.brief,
-    status: 'running',
-    kind: deps.kind ?? 'orchestrated',
-    graph,
-    nodes: order.map((node) => ({
-      nodeId: node.id,
-      title: node.title,
-      profile: node.role?.name ?? node.profile ?? node.id,
-      status: 'pending',
-      acceptance: [],
-      ledger: { inputTokens: 0, outputTokens: 0, retries: 0, steps: 0 },
-    })),
-    startedAt: new Date().toISOString(),
-    ledger: { inputTokens: 0, outputTokens: 0, retries: 0, steps: 0 },
-  };
+  const run: Run = deps.resume
+    ? {
+        ...deps.resume,
+        graph,
+        status: 'running',
+        nodes: deps.resume.nodes.map((node) => ({ ...node, ledger: { ...node.ledger }, acceptance: [...node.acceptance] })),
+        ledger: { ...deps.resume.ledger },
+      }
+    : {
+        id: deps.runId ?? `run_${Date.now().toString(36)}`,
+        graphId: graph.id,
+        brief: graph.brief,
+        status: 'running',
+        kind: deps.kind ?? 'orchestrated',
+        graph,
+        nodes: order.map((node) => ({
+          nodeId: node.id,
+          title: node.title,
+          profile: node.role?.name ?? node.profile ?? node.id,
+          status: 'pending',
+          acceptance: [],
+          ledger: { inputTokens: 0, outputTokens: 0, retries: 0, steps: 0 },
+        })),
+        startedAt: new Date().toISOString(),
+        ledger: { inputTokens: 0, outputTokens: 0, retries: 0, steps: 0 },
+      };
+  if (deps.resume) {
+    // 崩溃时正在跑的节点重跑；已通过/无需验收的节点保留结果；失败/阻塞的节点重试
+    for (const node of run.nodes) {
+      if (node.status !== 'passed' && node.status !== 'unverified') {
+        node.status = 'pending';
+        node.error = undefined;
+      }
+    }
+  }
   const byNodeId = new Map(run.nodes.map((node) => [node.nodeId, node]));
   deps.onEvent?.({ type: 'run-start', runId: run.id, nodes: order.length });
   deps.onRunUpdate?.(run);
@@ -304,6 +323,8 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
 
   for (const node of order) {
     const record = byNodeId.get(node.id)!;
+    // 续跑：已经通过/无需验收的节点直接跳过，保留账本与 artifact
+    if (record.status === 'passed' || record.status === 'unverified') continue;
     if (controller.signal.aborted) {
       record.status = 'failed';
       record.error = '运行已中断';

@@ -86,7 +86,7 @@ import { DEFAULT_TASKS, renderReport, runBench } from '../bench/run.ts';
 import type { BenchTask } from '../bench/run.ts';
 import { planGraph } from '../plugins/workflow/orchestrator/plan.ts';
 import { RunStore } from '../plugins/workflow/orchestrator/store.ts';
-import type { OrchestratorEvent, TaskGraph } from '../plugins/workflow/orchestrator/types.ts';
+import type { OrchestratorEvent, Run, TaskGraph } from '../plugins/workflow/orchestrator/types.ts';
 
 interface Options {
   mock: boolean;
@@ -108,6 +108,7 @@ interface Options {
   port?: number;
   plan?: string;
   runGraph?: string;
+  resumeRun?: string;
   baseline?: boolean;
   bench?: boolean;
   benchTasks?: string;
@@ -146,6 +147,7 @@ function printHelp(): void {
   --port <n>                Web UI 端口，默认自动分配
   --plan "<目标>"            计划器产出任务图，写到 .harness/<graph-id>.json
   --run <graph.json>        串行执行任务图（每节点带角色与验收，失败回灌重试）
+  --resume-run <runId>      从 .harness/runs/<id>.json 断点续跑（已通过节点跳过）
   --baseline                跑完 --run 后再跑一次单 agent 基线并对照
   --bench                   多任务采样：编排 vs 基线，输出中位数与离散度
   --bench-tasks <file>      自定义任务集（{"tasks":[{"id","brief"}]}）
@@ -255,6 +257,9 @@ function parseArgs(argv: string[]): Options {
         break;
       case '--run':
         options.runGraph = argv[++i];
+        break;
+      case '--resume-run':
+        options.resumeRun = argv[++i];
         break;
       case '--baseline':
         options.baseline = true;
@@ -688,7 +693,7 @@ async function main(): Promise<void> {
   const llm = createAdapter(options, defaultProfile);
   const meter = new TokenMeter();
 
-  const interactive = options.prompt === undefined && !options.serve && !options.plan && !options.runGraph;
+  const interactive = options.prompt === undefined && !options.serve && !options.plan && !options.runGraph && !options.resumeRun;
   const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout, terminal: true }) : null;
   const approvalState: ApprovalState = { awaiting: false, resolveAnswer: null };
   const approvalsStore = new AllowlistStore(join(options.cwd, '.harness', 'approvals.json'));
@@ -876,7 +881,7 @@ async function main(): Promise<void> {
     onModeEvent: printProgress,
   });
 
-  if (options.plan || options.runGraph || options.bench) {
+  if (options.plan || options.runGraph || options.bench || options.resumeRun) {
     const printEvent = (event: OrchestratorEvent): void => {
       switch (event.type) {
         case 'node-start':
@@ -1005,8 +1010,23 @@ async function main(): Promise<void> {
       return;
     }
 
-    const graph = JSON.parse(readFileSync(resolve(options.runGraph as string), 'utf8')) as TaskGraph;
     const runStore = new RunStore(join(options.cwd, '.harness', 'runs'));
+    let graph: TaskGraph;
+    let resume: Run | undefined;
+    if (options.resumeRun) {
+      const existing = runStore.get(options.resumeRun);
+      if (!existing) {
+        throw new HarnessError('RUN_NOT_FOUND', `找不到运行记录：${options.resumeRun}（.harness/runs/）`);
+      }
+      if (!existing.graph) {
+        throw new HarnessError('RUN_NO_GRAPH', `运行记录没有任务图，无法续跑：${options.resumeRun}`);
+      }
+      graph = existing.graph;
+      resume = existing;
+      console.log(`\n续跑 ${existing.id}：${existing.nodes.filter((node) => node.status === 'passed').length}/${existing.nodes.length} 节点已完成`);
+    } else {
+      graph = JSON.parse(readFileSync(resolve(options.runGraph as string), 'utf8')) as TaskGraph;
+    }
     const run = await executeGraph(graph, {
       workspace: options.cwd,
       store,
@@ -1020,6 +1040,7 @@ async function main(): Promise<void> {
       envText: renderProjectEnv(projectEnv),
       hooks: orchestratorHooks,
       maxRetries: 1,
+      ...(resume ? { resume, runId: resume.id, kind: resume.kind } : {}),
       onEvent: printEvent,
       onRunUpdate: (current) => runStore.save(current),
     });

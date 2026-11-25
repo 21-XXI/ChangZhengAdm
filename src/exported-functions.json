@@ -119,6 +119,7 @@
   "kernel/tools/registry.ts": [
     "defineTool"
   ],
+  "kernel/workspace-lock.ts": [],
   "kernel/workspace.ts": [
     "assertSessionWorkspace",
     "canonicalWorkspacePath",
