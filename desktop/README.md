@@ -78,8 +78,8 @@ $node = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependenci
 
 ## 运行期
 
-- **工作区**：默认 `%USERPROFILE%\ChangZhengADM`，首次启动会建目录、复制一份 `profiles.json`、
-  写一个 README。agent 的读写边界、`.harness/` 会话与账本都在这里。启动时用
+- **工作区**：默认 `%USERPROFILE%\ChangZhengADM`，首次启动会建目录、写一个 README。
+  agent 的读写边界、`.harness/` 会话与账本都在这里。启动时用
   `--workspace <dir>` 显式传给 harness（DSH 式：规范路径 + 稳定 id，记录在 `.harness/workspace.json`）。
 - **配置**：`%APPDATA%\ChangZheng ADM\config.json`；界面里改：标题条「设置」→「应用设置」。
 - **日志**：`%APPDATA%\ChangZheng ADM\logs\server.log`（超过 5 MB 轮转一次）。

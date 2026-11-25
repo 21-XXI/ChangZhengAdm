@@ -497,7 +497,6 @@ body.has-titlebar #sidebar { border-right: none; }
   padding: 6px 8px; border-radius: 6px; background: #0a0c10;
   font: 11px/1.55 var(--mh-mono); color: var(--mh-text-dim);
 }
-.harness-overview.compact { margin: 0; }
 .node-harness { display: flex; flex-direction: column; gap: 8px; }
 .badge[data-tone="ok"] { color: var(--mh-ok); border-color: #1f5b30; }
 .badge[data-tone="err"] { color: var(--mh-err); border-color: #6b2320; }
@@ -647,11 +646,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--mh-accent); }
 textarea { resize: vertical; min-height: 62px; font-family: var(--mh-font); }
 textarea.mono, pre.mono { font-family: var(--mh-mono); font-size: var(--mh-code-font-size); }
 
-/* Harness 配置：工具画廊 + 上下文预览 */
-.harness-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.harness-title h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: .01em; }
-.harness-title .hint-line { color: var(--mh-text-faint); font-size: 11.5px; }
-.harness-overview { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+/* Harness 配置：工具画廊 */
 .tool-palette { display: flex; flex-direction: column; gap: 12px; }
 .tool-palette-head { display: flex; align-items: center; gap: 8px; color: var(--mh-text-dim); font-size: 12px; }
 .tool-palette-head .summary { color: var(--mh-text); font-size: 12.5px; }
@@ -687,17 +682,6 @@ textarea.mono, pre.mono { font-family: var(--mh-mono); font-size: var(--mh-code-
 .switch[data-on="1"] { background: var(--mh-accent-line); }
 .switch[data-on="1"]::after { transform: translateX(10px); background: var(--mh-accent); }
 .context-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
-.ctx-preview { display: flex; flex-direction: column; gap: 10px; }
-.ctx-meta { color: var(--mh-text-faint); font-size: 11.5px; line-height: 1.6; }
-.ctx-sections { display: flex; flex-direction: column; gap: 4px; }
-.ctx-section {
-  display: flex; align-items: center; gap: 8px; padding: 4px 8px;
-  border: 1px solid var(--mh-line); border-radius: 6px; font-size: 11.5px; color: var(--mh-text-dim);
-}
-.ctx-section .name { font-family: var(--mh-mono); color: var(--mh-text); }
-.ctx-section .order { color: var(--mh-text-faint); font-size: 10.5px; }
-.ctx-section .spacer { flex: 1; }
-.ctx-pre { white-space: pre-wrap; word-break: break-word; }
 
 .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--mh-line); color: var(--mh-text-dim); font-size: 11px; }.badge.ok { color: var(--mh-ok); border-color: #1f5b30; }
 .badge.err { color: var(--mh-err); border-color: #6b2320; }

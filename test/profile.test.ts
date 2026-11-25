@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildTools, findProfile, loadProfiles, TOOL_IDS } from '../src/plugins/core/presets/profile.ts';
+import { buildTools, TOOL_IDS } from '../src/plugins/core/presets/profile.ts';
 import { HarnessError } from '../src/kernel/ids.ts';
 import type { FsScope } from '../src/kernel/scope.ts';
 import { assertScope, checkScope } from '../src/kernel/scope.ts';
@@ -105,52 +105,6 @@ test('探测：什么都没有时如实报告 unknown，不留空', async () => 
 });
 
 /* -------------------------------- profile -------------------------------- */
-
-function writeProfiles(content: unknown): string {
-  const dir = mkdtempSync(join(root, 'profile-'));
-  const path = join(dir, 'profiles.json');
-  writeFileSync(path, JSON.stringify(content), 'utf8');
-  return path;
-}
-
-test('profile：加载与校验', () => {
-  const path = writeProfiles({
-    profiles: [
-      {
-        id: 'impl',
-        name: '实现',
-        role: 'implement',
-        model: { provider: 'deepseek', model: 'deepseek-chat' },
-        tools: { include: ['read', 'write'] },
-        scope: { read: ['**'], write: ['src/**'] },
-      },
-    ],
-  });
-  const profiles = loadProfiles(path);
-  assert.equal(profiles.length, 1);
-  assert.equal(findProfile(profiles, 'impl').name, '实现');
-  assert.throws(
-    () => findProfile(profiles, 'nope'),
-    (err: unknown) => err instanceof HarnessError && err.code === 'PROFILE_NOT_FOUND',
-  );
-
-  const bad = writeProfiles({
-    profiles: [
-      {
-        id: 'bad',
-        name: 'bad',
-        role: 'x',
-        model: { provider: 'p', model: 'm' },
-        tools: { include: ['telepathy'] },
-        scope: { read: ['**'], write: [] },
-      },
-    ],
-  });
-  assert.throws(
-    () => loadProfiles(bad),
-    (err: unknown) => err instanceof HarnessError && err.code === 'PROFILE_INVALID',
-  );
-});
 
 test('buildTools：只暴露菜单里的工具，一个 profile 只给一个 shell 变体', () => {
   const base = {

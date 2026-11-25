@@ -65,7 +65,7 @@ test('桌面壳：页面与 preload 的契约对得上（window.adm 的每个调
   }
 
   const settings = read('settings.html');
-  for (const id of ['workspace', 'apiKey', 'baseUrl', 'model', 'profileFile', 'profileId', 'sandbox', 'port']) {
+  for (const id of ['workspace', 'apiKey', 'baseUrl', 'model', 'sandbox', 'port']) {
     assert.ok(settings.includes(`id="${id}"`), `设置页缺字段 ${id}`);
   }
 

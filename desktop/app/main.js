@@ -6,7 +6,7 @@
  * 它只做四件事：
  *   1. 起一个 harness 服务（Node 24 子进程跑 src/cli/main.ts --serve），等它打印 Web UI 地址；
  *   2. 用 Electron 窗口加载这个地址，注入红色主题；
- *   3. 提供设置（工作区 / API Key / profile / 沙箱），改完重启服务；
+ *   3. 提供设置（工作区 / API Key / 模型 / 沙箱），改完重启服务；
  *   4. 服务挂了给出可操作错误页，而不是白窗口。
  *
  * 为什么不把服务跑在 Electron 主进程里：harness 是 TypeScript + Node 24 的运行时特性
@@ -103,8 +103,6 @@ function defaultConfig() {
     apiKey: process.env.HARNESS_API_KEY || '',
     baseUrl: process.env.HARNESS_BASE_URL || DEFAULT_BASE_URL,
     model: process.env.HARNESS_MODEL || '',
-    profileFile: '',
-    profileId: 'implement',
     sandbox: 'workspace-write',
     port: 0,
     nodePath: '',
@@ -145,7 +143,7 @@ function writeLog(text) {
   }
 }
 
-/** 工作区：agent 的 cwd，也是 .harness 与 profiles.json 的落点 */
+/** 工作区：agent 的 cwd，也是 .harness 的落点 */
 function ensureWorkspace(cfg) {
   const workspace = path.resolve(cfg.workspace || defaultConfig().workspace);
   fs.mkdirSync(workspace, { recursive: true });
@@ -160,7 +158,7 @@ function ensureWorkspace(cfg) {
         '这个目录是 agent 的工作根目录：它的读写边界、`.harness/` 会话与运行账本都落在这里。',
         '',
         '- 想让它改别的项目：在「设置」里把工作区改成那个项目的根目录（或把项目放进这里）。',
-        '- `profiles.json` 是每个 agent 的工具菜单 / 读写边界 / 预算 / 验收口径，在「配置台」里可以改。',
+        '- `.harness/agents.json` 是每个模式的模型 / 工具 / 读写边界 / 沙箱，在「Agent」页可以改。',
         '- 结构说明见项目仓库的 docs/architecture.md。',
         '',
       ].join('\n'),
@@ -852,18 +850,6 @@ function registerIpc() {
     }, 200);
     return saved;
   });
-  ipcMain.handle('profiles:ids', (_event, overrideFile) => {
-    const cfg = loadConfig();
-    try {
-      const workspace = ensureWorkspace(cfg);
-      const file = overrideFile ? path.resolve(String(overrideFile)) : profilePathOf(cfg, workspace);
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const list = Array.isArray(parsed.profiles) ? parsed.profiles : [];
-      return list.map((profile) => ({ id: String(profile.id), name: String(profile.name || '') }));
-    } catch {
-      return [];
-    }
-  });
   ipcMain.handle('dialog:directory', async () => {
     const result = await dialog.showOpenDialog(settingsWindow ?? mainWindow ?? undefined, {
       title: '选择工作区目录',
@@ -881,10 +867,6 @@ function registerIpc() {
   });
   ipcMain.handle('app:open-log', () => shell.openPath(logPath()));
   ipcMain.handle('app:open-workspace', () => shell.openPath(ensureWorkspace(loadConfig())));
-  ipcMain.handle('app:open-profile', () => {
-    const cfg = loadConfig();
-    return shell.openPath(profilePathOf(cfg, ensureWorkspace(cfg)));
-  });
   ipcMain.handle('app:quit', () => app.quit());
   ipcMain.handle('app:edit', (_event, action) => {
     const allowed = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'];

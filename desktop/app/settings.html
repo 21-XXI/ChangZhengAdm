@@ -75,7 +75,7 @@
   <fieldset>
     <legend>工作区</legend>
     <div class="field">
-      <label>agent 的工作根目录（读写边界、.harness、profiles.json 都在这里）</label>
+      <label>agent 的工作根目录（读写边界与 .harness 都在这里）</label>
       <div class="row">
         <input id="workspace" class="mono" spellcheck="false" />
         <button id="pick-workspace" type="button">选择…</button>
@@ -96,25 +96,14 @@
       <input id="baseUrl" class="mono" spellcheck="false" />
     </div>
     <div class="field">
-      <label>模型名（留空 = 用 profile 里的 model）</label>
+      <label>模型名（留空 = 用各模式 agent 里的 model）</label>
       <input id="model" class="mono" spellcheck="false" placeholder="deepseek-chat" />
     </div>
   </fieldset>
 
   <fieldset>
-    <legend>Agent profile</legend>
-    <div class="field">
-      <label>profile 文件</label>
-      <div class="row">
-        <input id="profileFile" class="mono" spellcheck="false" placeholder="（默认：工作区/profiles.json）" />
-        <button id="pick-profile" type="button">选择…</button>
-      </div>
-    </div>
+    <legend>执行</legend>
     <div class="row">
-      <div class="field">
-        <label>默认 profile id</label>
-        <select id="profileId"></select>
-      </div>
       <div class="field">
         <label>沙箱模式</label>
         <select id="sandbox">
@@ -128,7 +117,7 @@
         <input id="port" type="number" min="0" max="65535" />
       </div>
     </div>
-    <div class="hint">profile 里的工具菜单、读写边界、预算、验收口径在「配置台」改；这里只决定用哪份文件、哪个角色。</div>
+    <div class="hint">模型、工具菜单、读写边界、上下文与压缩在应用里的「Agent」页按模式配置。</div>
   </fieldset>
 
   <fieldset>
@@ -177,40 +166,16 @@
     $('mock-hint').className = 'hint' + (hasKey ? '' : ' warn');
   }
 
-  function fillProfiles(profiles, selected) {
-    const select = $('profileId');
-    select.textContent = '';
-    for (const profile of profiles) {
-      const option = document.createElement('option');
-      option.value = profile.id;
-      option.textContent = `${profile.id} · ${profile.name || ''}`;
-      select.append(option);
-    }
-    if (selected) select.value = selected;
-  }
-
-  async function loadProfilesFromWorkspace(selected) {
-    const file = $('profileFile').value.trim();
-    const profiles = await api.profileIds(file || undefined);
-    if (profiles.length > 0) {
-      fillProfiles(profiles, selected);
-      return;
-    }
-    fillProfiles([{ id: 'implement', name: '实现者' }], selected);
-  }
-
   async function load() {
     config = await api.getConfig();
     $('workspace').value = config.workspace || '';
     $('apiKey').value = config.apiKey || '';
     $('baseUrl').value = config.baseUrl || '';
     $('model').value = config.model || '';
-    $('profileFile').value = config.profileFile || '';
     $('sandbox').value = config.sandbox || 'workspace-write';
     $('port').value = config.port ?? 0;
     $('nodePath').value = config.nodePath || '';
     $('updateFeed').value = config.updateFeed || '';
-    await loadProfilesFromWorkspace(config.profileId || 'implement');
     refreshMockHint();
 
     const info = await api.versions();
@@ -222,13 +187,6 @@
   $('pick-workspace').addEventListener('click', async () => {
     const dir = await api.pickDirectory();
     if (dir) $('workspace').value = dir;
-  });
-  $('pick-profile').addEventListener('click', async () => {
-    const file = await api.pickFile([{ name: 'profile JSON', extensions: ['json'] }]);
-    if (file) {
-      $('profileFile').value = file;
-      await loadProfilesFromWorkspace();
-    }
   });
   $('pick-node').addEventListener('click', async () => {
     const file = await api.pickFile([{ name: 'node.exe', extensions: ['exe'] }]);
@@ -250,8 +208,6 @@
         apiKey: $('apiKey').value.trim(),
         baseUrl: $('baseUrl').value.trim(),
         model: $('model').value.trim(),
-        profileFile: $('profileFile').value.trim(),
-        profileId: $('profileId').value,
         sandbox: $('sandbox').value,
         port: Number($('port').value) || 0,
         nodePath: $('nodePath').value.trim(),
