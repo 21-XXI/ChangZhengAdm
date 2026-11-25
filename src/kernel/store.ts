@@ -42,12 +42,21 @@ export interface ReadResult {
   repaired: boolean;
 }
 
+/** 索引的最小协议；SQLite 实现是 IndexStore，测试可注入假的 */
+export interface SessionIndexLike {
+  upsertSession(meta: SessionMeta, opts?: { title?: string; events?: number; lastSeq?: number }): void;
+  touchSession(id: string, opts: { events: number; lastSeq: number; title?: string; updatedAt?: string }): void;
+  removeSession(id: string): void;
+}
+
 export class SessionStore {
   readonly dir: string;
   private segmentBytes: number;
+  private index?: SessionIndexLike;
 
-  constructor(dir: string, options: { segmentBytes?: number } = {}) {
+  constructor(dir: string, options: { segmentBytes?: number; index?: SessionIndexLike } = {}) {
     this.dir = dir;
+    this.index = options.index;
     this.segmentBytes = Math.max(
       1024,
       options.segmentBytes ?? Number(process.env.HARNESS_SESSION_SEGMENT_BYTES ?? 8 * 1024 * 1024),
@@ -80,6 +89,7 @@ export class SessionStore {
     }
     const header: HeaderLine = { kind: 'header', ...meta };
     writeFileSync(path, JSON.stringify(header) + '\n', 'utf8');
+    this.index?.upsertSession(meta);
   }
 
   append(sessionId: string, events: SessionEvent[], opts: { fsync?: boolean } = {}): void {
@@ -107,6 +117,15 @@ export class SessionStore {
     } finally {
       closeSync(fd);
     }
+    const firstUser = events.find((event) => event.type === 'user/message');
+    const rawTitle = firstUser?.data?.content;
+    const title = typeof rawTitle === 'string' ? rawTitle.replace(/\s+/g, ' ').trim().slice(0, 40) : undefined;
+    this.index?.touchSession(sessionId, {
+      events: events.length,
+      lastSeq: events[events.length - 1]?.seq ?? 0,
+      title: title || undefined,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   read(sessionId: string): ReadResult {
@@ -187,6 +206,7 @@ export class SessionStore {
     const files = this.segmentFiles(id);
     if (files.length === 0) return false;
     for (const file of files) rmSync(file, { force: true });
+    this.index?.removeSession(id);
     return true;
   }
 

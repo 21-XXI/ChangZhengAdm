@@ -13,6 +13,7 @@ import { Agent } from '../kernel/agent.ts';
 import type { ApprovalHandler } from '../kernel/approvals.ts';
 import { createApprovalHooks } from '../kernel/approvals.ts';
 import { AllowlistStore, deriveAllowMatch } from '../kernel/allowlist.ts';
+import { IndexStore } from '../kernel/indexdb.ts';
 import { createPermissionHooks } from '../kernel/permissions.ts';
 import { readSessionSettings } from '../kernel/settings.ts';
 import type { SessionSettings } from '../kernel/settings.ts';
@@ -439,7 +440,24 @@ async function main(): Promise<void> {
   llmFactory = llmCreate;
 
   const home = process.env.HARNESS_HOME ? resolve(process.env.HARNESS_HOME) : join(options.cwd, '.harness');
-  const store = new SessionStore(join(home, 'sessions'));
+  // 索引是可重建的派生层：memory 插件已经开了一个连接就复用，否则自己开
+  const index = pluginHost.service<IndexStore>('memory.index')
+    ?? new IndexStore(join(options.cwd, '.harness', 'index.sqlite'));
+  const store = new SessionStore(join(home, 'sessions'), { index });
+  // 旧会话没有索引记录时，从 JSONL 重建一次
+  if (index.sessionCount() === 0) {
+    for (const meta of store.list()) {
+      try {
+        const { events } = store.read(meta.id);
+        const firstUser = events.find((event) => event.type === 'user/message');
+        const rawTitle = firstUser?.data?.content;
+        const title = typeof rawTitle === 'string' ? rawTitle.replace(/\s+/g, ' ').trim().slice(0, 40) : undefined;
+        index.upsertSession(meta, { title, events: events.length, lastSeq: events[events.length - 1]?.seq });
+      } catch {
+        // 坏会话跳过，不能因为索引拖垮启动
+      }
+    }
+  }
   const session = options.resume
     ? Session.open(store, options.resume)
     : Session.create(store, {
@@ -1029,6 +1047,7 @@ async function main(): Promise<void> {
       cwd: options.cwd,
       workspace,
       store,
+      index,
       model: options.model,
       defaultMode: options.mode,
       modeRuntime,

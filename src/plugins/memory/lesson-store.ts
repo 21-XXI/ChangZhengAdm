@@ -27,6 +27,12 @@ export interface LessonStoreOptions {
   root: string;
   fsync?: boolean;
   now?: () => Date;
+  /** 派生索引；JSONL 仍是真相 */
+  index?: LessonIndexLike;
+}
+
+export interface LessonIndexLike {
+  upsertLesson(lesson: Lesson): void;
 }
 
 function sha256(text: string): string {
@@ -49,6 +55,7 @@ export class LessonStore {
   readonly file: string;
   private readonly fsync: boolean;
   private readonly now: () => Date;
+  private readonly index?: LessonIndexLike;
   private latest = new Map<string, Lesson>();
   private lastHash = LESSON_GENESIS;
   private corrupted = false;
@@ -59,6 +66,7 @@ export class LessonStore {
     this.file = join(options.root, 'lessons.jsonl');
     this.fsync = options.fsync ?? true;
     this.now = options.now ?? (() => new Date());
+    this.index = options.index;
     this.load();
   }
 
@@ -181,6 +189,7 @@ export class LessonStore {
     if (this.fsync) fsyncSync(this.fd);
     this.latest.set(record.lessonId, record);
     this.lastHash = record.hash!;
+    this.index?.upsertLesson(record);
   }
 
   private load(): void {

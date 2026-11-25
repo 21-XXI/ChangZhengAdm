@@ -29,6 +29,7 @@
     "newId",
     "nowIso"
   ],
+  "kernel/indexdb.ts": [],
   "kernel/loop.ts": [
     "runTurn"
   ],

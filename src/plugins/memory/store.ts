@@ -44,6 +44,12 @@ export interface MemoryStoreOptions {
   now?: () => Date;
   /** Episode 保留天数：更早的分段移到 archive/；0 表示不归档 */
   retentionDays?: number;
+  /** 派生索引；JSONL 仍是真相 */
+  index?: EpisodeIndexLike;
+}
+
+export interface EpisodeIndexLike {
+  upsertEpisode(episode: Episode): void;
 }
 
 interface Loaded {
@@ -68,6 +74,7 @@ export class MemoryStore {
   private readonly fsync: boolean;
   private readonly now: () => Date;
   private readonly retentionDays: number;
+  private readonly index?: EpisodeIndexLike;
   private loaded: Loaded;
   private currentSegment: string | null = null;
   private appendFd: number | null = null;
@@ -78,6 +85,7 @@ export class MemoryStore {
     this.fsync = options.fsync ?? true;
     this.now = options.now ?? (() => new Date());
     this.retentionDays = options.retentionDays ?? 90;
+    this.index = options.index;
     this.loaded = { episodes: [], segments: [], corrupted: false, lastHash: GENESIS_HASH };
     this.archiveOldEpisodes();
     this.load();
@@ -127,6 +135,7 @@ export class MemoryStore {
     this.loaded.episodes.push(record);
     this.loaded.lastHash = record.hash!;
     this.loaded.segments.sort();
+    this.index?.upsertEpisode(record);
     return record;
   }
 

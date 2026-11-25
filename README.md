@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **288 个测试全绿**
-- 源码约 **20,127 行**（TS 15,474 + 前端 4,653）
-- 测试约 **7,744 行**
+- **291 个测试全绿**
+- 源码约 **20,577 行**（TS 15,924 + 前端 4,653）
+- 测试约 **7,848 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -61,6 +61,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 | `.harness/session-prefs.json` | 会话置顶 / 重命名 |
 | `.harness/approvals.json` | 审批白名单（总是允许的命令/路径） |
 | `.harness/snapshots/` | 写前文件快照（可回滚） |
+| `.harness/index.sqlite` | 派生索引：会话列表/搜索、Episode/Lesson 检索（可重建） |
 | `.harness/memory/settings.json` | 归档学习是否允许消耗模型 token（默认关闭） |
 | `.harness/instructions.md`（或根 `AGENTS.md`） | 项目约定，注入系统提示词的稳定段 |
 | `.harness/sessions/` | 会话 JSONL（超过阈值自动切 `.seg-*` 分段） |

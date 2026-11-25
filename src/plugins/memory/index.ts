@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import type { HarnessPlugin, PluginContext } from '../../kernel/plugin/types.ts';
 import type { PromptSection } from '../../kernel/prompt/sections.ts';
 import { HarnessError } from '../../kernel/ids.ts';
+import { IndexStore } from '../../kernel/indexdb.ts';
 import { MemoryStore } from './store.ts';
 import { LessonStore } from './lesson-store.ts';
 import {
@@ -48,6 +49,8 @@ export interface MemoryPluginConfig {
   modelLearning?: boolean;
   /** Episode 保留天数；超过后移到 archive/（默认 90，0 表示不归档） */
   episodeRetentionDays?: number;
+  /** SQLite 索引路径（默认 <cwd>/.harness/index.sqlite） */
+  indexPath?: string;
   /** Capsule 字符预算，默认 6000（≈1.5k token） */
   capsuleChars?: number;
   /** 晋升闸阈值覆盖（默认见 docs/memory-rl.md §5） */
@@ -125,14 +128,26 @@ export default {
     };
     const modelLearningAllowed = (): boolean => readLearningSettings() ?? options.modelLearning === true;
 
+    const index = new IndexStore(options.indexPath ?? join(cwd, '.harness', 'index.sqlite'));
+    ctx.provide('memory.index', index);
+    ctx.effect(() => index.close());
+
     const store = new MemoryStore({
-    root,
-    retentionDays: options.episodeRetentionDays
-      ?? (process.env.HARNESS_MEMORY_RETENTION_DAYS !== undefined
-        ? Number(process.env.HARNESS_MEMORY_RETENTION_DAYS)
-        : 90),
-  });
-    const lessons = new LessonStore({ root });
+      root,
+      index,
+      retentionDays: options.episodeRetentionDays
+        ?? (process.env.HARNESS_MEMORY_RETENTION_DAYS !== undefined
+          ? Number(process.env.HARNESS_MEMORY_RETENTION_DAYS)
+          : 90),
+    });
+    const lessons = new LessonStore({ root, index });
+    // 索引是派生的：空库时从 JSONL 重建（只重建活动分段/未删除 Lesson）
+    if (index.episodeCount() === 0) {
+      for (const episode of store.list({ limit: 1000 })) index.upsertEpisode(episode);
+    }
+    if (index.lessonCount() === 0) {
+      for (const lesson of lessons.list({ limit: 1000 })) index.upsertLesson(lesson);
+    }
     ctx.provide('memory.store', store);
     ctx.provide('memory.lessons', lessons);
     ctx.effect(() => {
@@ -440,6 +455,24 @@ export default {
     });
 
     /* ----------------------------- 归档学习设置 ----------------------------- */
+
+    ctx.web.route({
+      method: 'GET',
+      path: '/api/memory/search',
+      handler: (request, response) => {
+        const res = response as ServerResponse;
+        const url = new URL((request as IncomingMessage).url ?? '/', 'http://localhost');
+        const query = url.searchParams.get('q') ?? '';
+        if (!query.trim()) {
+          return sendJson(res, 400, { error: '需要 q 参数' });
+        }
+        sendJson(res, 200, {
+          query,
+          episodes: index.searchEpisodes(query, 50),
+          lessons: index.searchLessons(query, 50),
+        });
+      },
+    });
 
     ctx.web.route({
       method: 'GET',

@@ -1,6 +1,6 @@
 # 记忆与自我迭代：事件记忆库 + RL 门控
 
-> 状态：**P0–P4 已实现**（288 测试全绿），memory 为原生插件。取代此前的 `profiles.json` 时代记忆概念。
+> 状态：**P0–P4 已实现**（291 测试全绿），memory 为原生插件。取代此前的 `profiles.json` 时代记忆概念。
 
 ## 0. 一句话
 
@@ -388,6 +388,14 @@ memory 现在是根 `plugins.json` 里的**原生插件**（`required: true`）�
 - 会话 JSONL：活动文件超过 `HARNESS_SESSION_SEGMENT_BYTES`（默认 8 MiB）时切到 `.seg-<epoch>.jsonl`，读取时按分段顺序拼接，`seq` 仍连续；`list()` 只列活动文件。
 - Episode：默认保留 90 天（`HARNESS_MEMORY_RETENTION_DAYS`），更早的日期分段移到 `.harness/memory/archive/episodes/`，`archive/episodes/index.json` 记录链锚点（最后一条的 hash）。
 - 列表/摘要只统计活动分段；追加时从归档锚点继续，重新加载仍能验证哈希链（测试覆盖“归档 + 新增 + 再打开”）。
+
+## 20. SQLite 派生索引（2026-11-26）
+
+- `.harness/index.sqlite`：`sessions` / `episodes` / `lessons` 三张表 + FTS5；JSONL 仍是唯一真相，索引可随时重建。
+- 写入路径同步更新：SessionStore 创建/追加/删除、MemoryStore 追加 Episode、LessonStore 写修订都会 upsert。
+- 空库启动时从现有 JSONL 重建；中文短词 FTS 命中不了时自动退回 `LIKE`。
+- 查询面：`GET /api/sessions?q=`、`GET /api/memory/search?q=`。
+
 
 
 

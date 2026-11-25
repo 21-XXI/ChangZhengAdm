@@ -16,6 +16,7 @@ import type { ApprovalHandler, ApprovalOutcome, ApprovalPolicy, ApprovalRequest 
 import { createApprovalHooks } from '../../kernel/approvals.ts';
 import { AllowlistStore, deriveAllowMatch } from '../../kernel/allowlist.ts';
 import { SnapshotStore } from '../../kernel/snapshots.ts';
+import type { IndexStore } from '../../kernel/indexdb.ts';
 import { isPermissionMode, isReasoningEffort, readSessionSettings } from '../../kernel/settings.ts';
 import type { SessionSettings } from '../../kernel/settings.ts';
 import type { AskUserAnswer, AskUserRequest } from '../core/ask/ask.ts';
@@ -116,6 +117,8 @@ export interface WebServerOptions {
   forceAskFor?: (tool: string) => string | null;
   /** 快照根目录（默认 <cwd>/.harness/snapshots） */
   snapshotsPath?: string;
+  /** 派生 SQLite 索引（可选；会话列表/搜索用） */
+  index?: IndexStore;
 }
 
 interface Runtime {
@@ -493,7 +496,7 @@ export class WebServer {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/sessions') {
-        return send(res, 200, { sessions: this.listSessions() });
+        return send(res, 200, { sessions: this.listSessions(url.searchParams.get('q') ?? '') });
       }
 
       if (req.method === 'POST' && url.pathname === '/api/sessions') {
@@ -862,11 +865,32 @@ export class WebServer {
 
   /* ------------------------------ 会话 ------------------------------ */
 
-  private listSessions(): Array<{ id: string; title: string; createdAt: string; model?: string; mode?: WorkMode; workspaceId?: string }> {
+  private listSessions(query = ''): Array<{ id: string; title: string; createdAt: string; model?: string; mode?: WorkMode; workspaceId?: string }> {
+    const fromIndex = this.options.index && this.options.index.sessionCount() > 0
+      ? (query ? this.options.index.searchSessions(query, 200) : this.options.index.listSessions(200))
+      : null;
+    if (fromIndex) {
+      return fromIndex
+        .filter((row) => !row.internal)
+        .map((row) => ({
+          id: row.id,
+          title: row.title,
+          createdAt: row.createdAt,
+          model: row.model,
+          mode: this.options.modeRuntime?.parse(row.mode, 'standard') ?? parseMode(row.mode, 'standard'),
+          workspaceId: row.workspaceId,
+        }))
+        .filter((session) => session.title !== session.id || this.runtimes.has(session.id));
+    }
     const metas = this.options.store.list();
     return metas
       // 编排器派生的节点会话不是用户开的对话：不进侧栏，但日志仍可审计
       .filter((meta) => !meta.internal)
+      .filter((meta) => {
+        if (!query) return true;
+        const needle = query.toLowerCase();
+        return meta.id.toLowerCase().includes(needle) || this.titleOf(meta.id).toLowerCase().includes(needle);
+      })
       .map((meta) => ({
         id: meta.id,
         title: this.titleOf(meta.id),
