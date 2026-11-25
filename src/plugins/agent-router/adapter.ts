@@ -202,6 +202,10 @@ export interface RunOptions {
   onText?: (text: string) => void;
   /** 宿主网络审批；network=host 时在启动前调用 */
   approveNetwork?: () => Promise<void>;
+  /** 交互式：stdin 保持可写（控制台用）；默认 ignore */
+  interactive?: boolean;
+  /** 进程创建回调，供控制台写 stdin */
+  onProcess?: (child: ChildProcess) => void;
 }
 
 export interface RunResult {
@@ -249,10 +253,11 @@ export class AgentRouter {
       const spawnOptions: SpawnOptions = {
         cwd: options.cwd,
         env: { ...process.env, ...(backend.env ?? {}) },
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [options.interactive ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         windowsHide: true,
       };
       const child = this.spawnImpl(backend.command, args, spawnOptions) as ChildProcess;
+      options.onProcess?.(child);
       let text = '';
       let stderr = '';
       let buffer = '';

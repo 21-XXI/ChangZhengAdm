@@ -452,7 +452,7 @@ const state = {
   providerKeySet: {},
   providersDefault: null,
   providersLoading: false,
-  externalConsole: { runId: null, text: '', status: 'idle', error: '', es: null },
+  externalConsole: { runId: null, text: '', status: 'idle', error: '', es: null, history: null, interactive: false },
   plugins: [],
   commands: [],
   pluginRoot: '',
@@ -4011,6 +4011,7 @@ async function startExternalConsole() {
   const prompt = document.getElementById('external-console-prompt')?.value ?? '';
   const allowNetwork = Boolean(document.getElementById('external-console-network')?.checked);
   const allowWrite = Boolean(document.getElementById('external-console-write')?.checked);
+  const interactive = Boolean(document.getElementById('external-console-interactive')?.checked);
   if (!backend || !prompt.trim()) {
     toast('先选后端并输入任务', true);
     return;
@@ -4018,10 +4019,18 @@ async function startExternalConsole() {
   try {
     const data = await api('/api/external/console', {
       method: 'POST',
-      body: { backend, prompt, allowNetwork, allowWrite },
+      body: { backend, prompt, allowNetwork, allowWrite, interactive },
     });
     const run = data.run;
-    state.externalConsole = { runId: run.id, text: run.text || '', status: 'running', error: '', es: null };
+    state.externalConsole = {
+      runId: run.id,
+      text: run.text || '',
+      status: 'running',
+      error: '',
+      es: null,
+      history: state.externalConsole.history,
+      interactive: Boolean(run.interactive),
+    };
     attachConsoleStream(run.id);
     renderMain();
   } catch (error) {
@@ -4039,6 +4048,8 @@ function attachConsoleStream(runId) {
     state.externalConsole.text = data.run.text || '';
     state.externalConsole.status = data.run.status;
     state.externalConsole.error = data.run.error || '';
+    state.externalConsole.interactive = Boolean(data.run.interactive);
+    state.externalConsole.stdinOpen = data.run.stdinOpen;
     const output = document.getElementById('external-console-output');
     if (output) output.textContent = state.externalConsole.text;
     if (data.run.status !== 'running') finishConsoleStream();
@@ -4084,6 +4095,63 @@ async function stopExternalConsole() {
   }
 }
 
+async function sendConsoleInput() {
+  const field = document.getElementById('external-console-input');
+  const text = field?.value ?? '';
+  if (!text.trim() || !state.externalConsole.runId) return;
+  try {
+    await api(`/api/external/console/${encodeURIComponent(state.externalConsole.runId)}/input`, {
+      method: 'POST',
+      body: { text },
+    });
+    field.value = '';
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function closeConsoleInput() {
+  if (!state.externalConsole.runId) return;
+  try {
+    await api(`/api/external/console/${encodeURIComponent(state.externalConsole.runId)}/close-input`, { method: 'POST' });
+    state.externalConsole.stdinOpen = false;
+    renderMain();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function loadConsoleHistory() {
+  try {
+    const data = await api('/api/external/console');
+    state.externalConsole.history = data.runs || [];
+  } catch {
+    state.externalConsole.history = [];
+  }
+  renderMain();
+}
+
+async function viewConsoleRun(runId) {
+  try {
+    const data = await api(`/api/external/console/${encodeURIComponent(runId)}`);
+    const run = data.run;
+    if (state.externalConsole.es) {
+      state.externalConsole.es.close();
+      state.externalConsole.es = null;
+    }
+    state.externalConsole.runId = run.id;
+    state.externalConsole.text = run.text || '';
+    state.externalConsole.status = run.status;
+    state.externalConsole.error = run.error || '';
+    state.externalConsole.interactive = Boolean(run.interactive);
+    state.externalConsole.stdinOpen = run.stdinOpen;
+    if (run.status === 'running') attachConsoleStream(run.id);
+    else renderMain();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
 function externalConsoleSection() {
   const wrap = el('div', { class: 'settings-group' });
   wrap.append(el('div', { class: 'settings-head' },
@@ -4091,7 +4159,11 @@ function externalConsoleSection() {
     el('span', { class: 'hint-line' }, '在应用内运行 Codex/Claude 等命令；输出实时回传，可停止')));
   const backends = (state.agentBackends || []).filter((item) => item.available !== false);
   const selected = state.externalConsole.backend || backends[0]?.id || '';
-  const select = el('select', { class: 'question-input', id: 'external-console-backend' },
+  const select = el('select', {
+    class: 'question-input',
+    id: 'external-console-backend',
+    onchange: (event) => { state.externalConsole.backend = event.target.value; },
+  },
     ...backends.map((item) => el('option', {
       value: item.id,
       selected: item.id === selected ? 'selected' : null,
@@ -4103,23 +4175,54 @@ function externalConsoleSection() {
   });
   const network = el('input', { type: 'checkbox', id: 'external-console-network', checked: '1' });
   const write = el('input', { type: 'checkbox', id: 'external-console-write' });
+  const interactive = el('input', { type: 'checkbox', id: 'external-console-interactive' });
   const running = state.externalConsole.status === 'running';
+  const canInput = running && state.externalConsole.interactive && state.externalConsole.stdinOpen !== false;
+  const inputRow = el('div', { class: 'settings-inline' },
+    el('input', {
+      class: 'question-input',
+      id: 'external-console-input',
+      placeholder: '向 CLI stdin 发送一行（回车发送）',
+      onkeydown: (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          void sendConsoleInput();
+        }
+      },
+    }),
+    el('button', { class: 'send-btn', type: 'button', onclick: sendConsoleInput }, '发送'),
+    el('button', { class: 'ghost-btn', type: 'button', onclick: closeConsoleInput }, '关闭 stdin'));
   wrap.append(
     el('div', { class: 'form-row' }, select),
     el('div', { class: 'form-row' }, prompt),
     el('div', { class: 'settings-inline' },
       el('label', { class: 'hint-line' }, network, ' 允许联网（外部 CLI 需要访问自己的 API）'),
-      el('label', { class: 'hint-line' }, write, ' 允许写工作区')),
+      el('label', { class: 'hint-line' }, write, ' 允许写工作区'),
+      el('label', { class: 'hint-line' }, interactive, ' 交互式 stdin')),
     el('div', { class: 'settings-inline' },
       el('button', { class: 'send-btn', type: 'button', disabled: running ? 'disabled' : null, onclick: startExternalConsole }, '启动'),
       el('button', { class: 'ghost-btn', type: 'button', disabled: running ? null : 'disabled', onclick: stopExternalConsole }, '停止')),
     el('div', { class: 'hint-line' }, `状态：${state.externalConsole.status}${state.externalConsole.error ? ` · ${state.externalConsole.error}` : ''}`),
+    canInput ? inputRow : null,
     el('pre', {
       id: 'external-console-output',
       class: 'snapshot-diff-col',
       style: 'max-height:320px;overflow:auto;white-space:pre-wrap;',
     }, state.externalConsole.text),
   );
+  if (state.externalConsole.history === null) {
+    loadConsoleHistory();
+  } else if (state.externalConsole.history.length > 0) {
+    const history = el('div', { class: 'plugin-list' });
+    for (const run of state.externalConsole.history.slice(0, 8)) {
+      history.append(el('div', { class: 'plugin-row' },
+        el('div', { class: 'plugin-main' },
+          el('div', { class: 'plugin-title' }, el('span', {}, `${run.backend} · ${run.status}`)),
+          el('div', { class: 'hint-line' }, `${new Date(run.startedAt).toLocaleString()} · ${run.prompt.slice(0, 80)}`)),
+        el('button', { class: 'ghost-btn', type: 'button', onclick: () => viewConsoleRun(run.id) }, '查看')));
+    }
+    wrap.append(el('div', { class: 'settings-head' }, el('h2', {}, '最近运行')), history);
+  }
   return wrap;
 }
 

@@ -6,7 +6,8 @@
  */
 
 import { HarnessError } from '../../kernel/ids.ts';
-import type { AgentRouter, RunResult } from './adapter.ts';
+import type { ChildProcess } from 'node:child_process';
+import type { AgentRouter } from './adapter.ts';
 
 export type ConsoleStatus = 'running' | 'done' | 'error' | 'stopped';
 
@@ -16,6 +17,8 @@ export interface ConsoleRun {
   prompt: string;
   sandbox: string;
   status: ConsoleStatus;
+  interactive: boolean;
+  stdinOpen: boolean;
   text: string;
   error?: string;
   exitCode?: number;
@@ -33,6 +36,8 @@ export interface ConsoleStartInput {
   allowNetwork?: boolean;
   /** 允许写工作区 */
   allowWrite?: boolean;
+  /** 保持 stdin 可写（交互式 CLI） */
+  interactive?: boolean;
 }
 
 export interface ConsoleEvent {
@@ -46,14 +51,26 @@ export interface ExternalConsoleOptions {
   routerFor: (cwd: string) => AgentRouter;
   maxConcurrent?: number;
   maxRuns?: number;
+  /** 单个运行保留的文本上限（字符），防止长时间输出吃内存 */
+  maxTextChars?: number;
+}
+
+/** 去掉常见 ANSI 控制序列，Web 的 <pre> 不解析终端颜色 */
+export function stripAnsi(text: string): string {
+  return text
+    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b[()][A-Za-z0-9]/g, '');
 }
 
 export class ExternalConsole {
   private readonly routerFor: (cwd: string) => AgentRouter;
   private readonly maxConcurrent: number;
   private readonly maxRuns: number;
+  private readonly maxTextChars: number;
   private readonly runs = new Map<string, ConsoleRun>();
   private readonly controllers = new Map<string, AbortController>();
+  private readonly processes = new Map<string, ChildProcess>();
   private readonly listeners = new Map<string, Set<(event: ConsoleEvent) => void>>();
   private sequence = 0;
 
@@ -61,6 +78,7 @@ export class ExternalConsole {
     this.routerFor = options.routerFor;
     this.maxConcurrent = Math.max(1, options.maxConcurrent ?? 2);
     this.maxRuns = Math.max(2, options.maxRuns ?? 20);
+    this.maxTextChars = Math.max(10_000, options.maxTextChars ?? 1_000_000);
   }
 
   list(): ConsoleRun[] {
@@ -81,12 +99,15 @@ export class ExternalConsole {
     }
     const id = `ext_${Date.now().toString(36)}_${(this.sequence++).toString(36)}`;
     const sandbox = input.allowWrite ? 'workspace-write' : 'read-only';
+    const interactive = input.interactive === true;
     const run: ConsoleRun = {
       id,
       backend: input.backend,
       prompt: input.prompt,
       sandbox,
       status: 'running',
+      interactive,
+      stdinOpen: interactive,
       text: '',
       startedAt: new Date().toISOString(),
     };
@@ -97,7 +118,6 @@ export class ExternalConsole {
     this.emit(id, { type: 'snapshot', run: { ...run } });
 
     const router = this.routerFor(input.cwd ?? process.cwd());
-    let result: RunResult | null = null;
     void router
       .run({
         backend: input.backend,
@@ -105,18 +125,27 @@ export class ExternalConsole {
         cwd: input.cwd ?? process.cwd(),
         sandbox,
         signal: controller.signal,
+        interactive,
+        onProcess: (child) => {
+          this.processes.set(id, child);
+          child.once('close', () => this.processes.delete(id));
+        },
         approveNetwork: async () => {
           if (!input.allowNetwork) {
             throw new HarnessError('EXTERNAL_AGENT_DENIED', '外部 CLI 需要联网：请在控制台勾选允许');
           }
         },
         onText: (delta) => {
-          run.text += delta;
-          this.emit(id, { type: 'text', text: delta });
+          const clean = stripAnsi(delta);
+          if (!clean) return;
+          run.text += clean;
+          if (run.text.length > this.maxTextChars) {
+            run.text = `…（输出已截断）\n${run.text.slice(run.text.length - this.maxTextChars)}`;
+          }
+          this.emit(id, { type: 'text', text: clean });
         },
       })
       .then((value) => {
-        result = value;
         run.status = controller.signal.aborted ? 'stopped' : 'done';
         run.exitCode = value.exitCode;
       })
@@ -132,6 +161,8 @@ export class ExternalConsole {
         run.endedAt = new Date().toISOString();
         run.durationMs = Date.now() - Date.parse(run.startedAt);
         this.controllers.delete(id);
+        this.processes.delete(id);
+        run.stdinOpen = false;
         this.emit(id, { type: 'status', run: { ...run } });
         this.emit(id, { type: 'snapshot', run: { ...run } });
       });
@@ -142,9 +173,13 @@ export class ExternalConsole {
   stop(id: string): boolean {
     const controller = this.controllers.get(id);
     if (!controller) return false;
+    const run = this.runs.get(id);
+    if (run) {
+      run.stdinOpen = false;
+      this.processes.get(id)?.stdin?.end();
+    }
     controller.abort();
     this.controllers.delete(id);
-    const run = this.runs.get(id);
     if (run && run.status === 'running') {
       run.status = 'stopped';
       run.endedAt = new Date().toISOString();
@@ -152,6 +187,25 @@ export class ExternalConsole {
       this.emit(id, { type: 'status', run: { ...run } });
     }
     return true;
+  }
+
+  /** 向交互式 CLI 写 stdin；非交互式/已关闭时明确报错 */
+  input(id: string, text: string): void {
+    const run = this.runs.get(id);
+    if (!run) throw new HarnessError('CONSOLE_NOT_FOUND', `没有这个控制台运行：${id}`);
+    if (!run.interactive) throw new HarnessError('CONSOLE_NOT_INTERACTIVE', '这个运行没有开启交互式 stdin');
+    if (!run.stdinOpen || run.status !== 'running') throw new HarnessError('CONSOLE_STDIN_CLOSED', 'stdin 已关闭');
+    const child = this.processes.get(id);
+    if (!child?.stdin) throw new HarnessError('CONSOLE_STDIN_MISSING', '外部进程没有 stdin');
+    child.stdin.write(text.endsWith('\n') ? text : `${text}\n`);
+  }
+
+  /** 关闭 stdin（例如发送 EOF），进程仍可继续输出 */
+  closeInput(id: string): void {
+    const run = this.runs.get(id);
+    if (!run) throw new HarnessError('CONSOLE_NOT_FOUND', `没有这个控制台运行：${id}`);
+    run.stdinOpen = false;
+    this.processes.get(id)?.stdin?.end();
   }
 
   subscribe(id: string, listener: (event: ConsoleEvent) => void): () => void {

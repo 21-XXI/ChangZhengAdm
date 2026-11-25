@@ -46,19 +46,23 @@ Agent 页底部「外部 CLI 控制台」可以直接运行选中的 CLI：
 
 - 选择 backend（PATH 自动发现 + 配置覆盖）；
 - 输入任务，勾选是否允许联网/写工作区，启动后实时回显 stdout；
+- 可选「交互式 stdin」：运行中向 CLI 写一行输入、发送 EOF；输出做基础 ANSI 清洗，超过 1,000,000 字符截断保留尾部；
 - 可随时停止；状态为 `running / done / error / stopped`，错误与退出码可见；
-- 同一时刻最多 2 个控制台任务（`ExternalConsole` 默认并发），历史保留最近 20 条。
+- 同一时刻最多 2 个控制台任务（`ExternalConsole` 默认并发），历史保留最近 20 条，可在「最近运行」查看。
 
 API（都需要 Web 访问令牌）：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/external/console` | `{backend,prompt,allowNetwork,allowWrite}` → `{run}` |
+| POST | `/api/external/console` | `{backend,prompt,allowNetwork,allowWrite,interactive}` → `{run}` |
+| GET | `/api/external/console` | 最近运行列表 |
 | GET | `/api/external/console/:id` | 当前快照 |
 | GET | `/api/external/console/:id/stream` | SSE：`snapshot` / `text` / `status` |
+| POST | `/api/external/console/:id/input` | `{text}` 写入交互式 stdin |
+| POST | `/api/external/console/:id/close-input` | 发送 EOF/关闭 stdin |
 | POST | `/api/external/console/:id/stop` | 停止 |
 
-注意：Web 没有逐次弹窗通道，联网/写工作区由启动前勾选授权；交互式 CLI 仍逐次审批。
+注意：Web 没有逐次弹窗通道，联网/写工作区由启动前勾选授权；交互式 CLI 仍逐次审批。当前不是 PTY，依赖 TTY 的完整终端交互仍有限制。
 
 ## 安全
 

@@ -64,11 +64,20 @@ export default {
             cwd,
             allowNetwork: body.allowNetwork === true,
             allowWrite: body.allowWrite === true,
+            interactive: body.interactive === true,
           });
           sendJson(res, 201, { run });
         } catch (error) {
           sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
         }
+      },
+    });
+
+    ctx.web.route({
+      method: 'GET',
+      path: '/api/external/console',
+      handler: (_request, response) => {
+        sendJson(response as ServerResponse, 200, { runs: console.list() });
       },
     });
 
@@ -82,6 +91,39 @@ export default {
         const run = console.snapshot(id);
         if (!run) return sendJson(res, 404, { error: '没有这个控制台运行' });
         sendJson(res, 200, { run });
+      },
+    });
+
+    ctx.web.route({
+      method: 'POST',
+      path: '/api/external/console/:id/input',
+      handler: async (request, response) => {
+        const res = response as ServerResponse;
+        const url = new URL((request as IncomingMessage).url ?? '/', 'http://localhost');
+        const id = url.pathname.split('/').filter(Boolean)[3] ?? '';
+        try {
+          const body = await readJson(request as IncomingMessage);
+          console.input(id, String(body.text ?? ''));
+          sendJson(res, 200, { ok: true });
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    });
+
+    ctx.web.route({
+      method: 'POST',
+      path: '/api/external/console/:id/close-input',
+      handler: (request, response) => {
+        const res = response as ServerResponse;
+        const url = new URL((request as IncomingMessage).url ?? '/', 'http://localhost');
+        const id = url.pathname.split('/').filter(Boolean)[3] ?? '';
+        try {
+          console.closeInput(id);
+          sendJson(res, 200, { ok: true });
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
       },
     });
 

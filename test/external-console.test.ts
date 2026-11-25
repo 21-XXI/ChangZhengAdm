@@ -49,6 +49,37 @@ test('外部控制台：流式输出、完成状态、订阅快照', async () =>
   assert.deepEqual(events, ['he', 'llo']);
 });
 
+test('外部控制台：交互式 stdin 写入/关闭与 ANSI 清洗', async () => {
+  let writes: string[] = [];
+  let closed = false;
+  const child = {
+    stdin: {
+      write: (text: string) => { writes.push(text); },
+      end: () => { closed = true; },
+    },
+    once: () => {},
+  };
+  const fake = {
+    run: async (options: any) => {
+      options.onProcess?.(child);
+      options.onText?.('\u001b[31mred\u001b[0m');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { text: 'red', exitCode: 0, durationMs: 1 };
+    },
+  };
+  const console = new ExternalConsole({ routerFor: () => fake as never });
+  const run = console.start({ backend: 'fake', prompt: 'x', allowNetwork: true, interactive: true });
+  assert.equal(run.interactive, true);
+  console.subscribe(run.id, () => {});
+  console.input(run.id, 'hello');
+  assert.deepEqual(writes, ['hello\n']);
+  console.closeInput(run.id);
+  assert.equal(closed, true);
+  await waitFor(() => console.snapshot(run.id)?.status === 'done');
+  assert.equal(console.snapshot(run.id)?.text, 'red', 'ANSI 应被清洗');
+  assert.throws(() => console.input(run.id, 'x'), /stdin 已关闭|没有开启/);
+});
+
 test('外部控制台：未授权联网、并发上限、停止', async () => {
   const console = new ExternalConsole({ routerFor: () => router({ hang: true }) as never, maxConcurrent: 1 });
   const denied = console.start({ backend: 'fake', prompt: 'x', allowNetwork: false });

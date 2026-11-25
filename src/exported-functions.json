@@ -141,7 +141,9 @@
     "loadBackends",
     "resolveCommand"
   ],
-  "plugins/agent-router/console.ts": [],
+  "plugins/agent-router/console.ts": [
+    "stripAnsi"
+  ],
   "plugins/agent-router/index.ts": [],
   "plugins/core/agents/defaults.ts": [
     "defaultAgent",

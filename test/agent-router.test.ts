@@ -146,6 +146,40 @@ test('外部 CLI：claude JSONL 解析与失败退出码', async () => {
   );
 });
 
+test('外部 CLI：交互式 stdin 以 pipe 启动并交给调用方', async () => {
+  const dir = tempDir();
+  fakeExecutable(dir);
+  let stdio: unknown;
+  let captured: any = null;
+  const spawned = fakeSpawn({ stdout: 'ok\n', code: 0 }) as unknown as (command: string, args: string[], options: any) => any;
+  const spawnImpl = ((command: string, args: string[], options: any) => {
+    stdio = options.stdio;
+    const child = spawned(command, args, options);
+    child.stdin = {
+      write: (text: string) => { captured = { write: text }; },
+      end: () => { captured = { ...captured, end: true }; },
+    };
+    child.once = () => {};
+    return child;
+  }) as unknown as AgentRouterOptions['spawn'];
+  const router = new AgentRouter(dir, {
+    pathEnv: dir,
+    backends: { fake: { ...backend, network: undefined } },
+    spawn: spawnImpl,
+  });
+  let process: any = null;
+  const result = await router.run({
+    backend: 'fake',
+    prompt: 'x',
+    cwd: dir,
+    interactive: true,
+    onProcess: (child) => { process = child; },
+  });
+  assert.equal(result.text, 'ok\n');
+  assert.equal((stdio as string[])[0], 'pipe');
+  assert.ok(process?.stdin, 'onProcess 应拿到可写 stdin');
+});
+
 test('外部 CLI：超时与未知后端', async () => {
   const dir = tempDir();
   fakeExecutable(dir);
