@@ -237,6 +237,7 @@ export class WebServer {
   private server = createServer((req, res) => void this.handle(req, res));
   private appHtml: string;
   private appJs: string;
+  private i18nJs: string;
   private uiCss: string;
   private renderersJs: string;
   private approvalPolicy: ApprovalPolicy;
@@ -255,6 +256,7 @@ export class WebServer {
     this.snapshots = new SnapshotStore({ workspace: options.cwd, root: options.snapshotsPath });
     this.appHtml = readFileSync(join(import.meta.dirname, 'app.html'), 'utf8');
     this.appJs = readFileSync(join(import.meta.dirname, 'app.js'), 'utf8');
+    this.i18nJs = readFileSync(join(import.meta.dirname, 'i18n.js'), 'utf8');
     this.uiCss = readFileSync(join(import.meta.dirname, 'ui.css'), 'utf8');
     this.renderersJs = readFileSync(join(import.meta.dirname, 'renderers.js'), 'utf8');
   }
@@ -359,6 +361,10 @@ export class WebServer {
 
       if (req.method === 'GET' && url.pathname === '/assets/app.js') {
         return send(res, 200, this.appJs, 'application/javascript', NO_STORE);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/assets/i18n.js') {
+        return send(res, 200, this.i18nJs, 'application/javascript', NO_STORE);
       }
 
       if (req.method === 'GET' && url.pathname === '/assets/ui.css') {

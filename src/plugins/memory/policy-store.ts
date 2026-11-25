@@ -583,7 +583,20 @@ export class PolicyStore {
     } finally {
       closeSync(fd);
     }
-    renameSync(tmp, file);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        renameSync(tmp, file);
+        break;
+      } catch (error) {
+        // Windows 上杀软/索引器可能短暂占用目标文件，重试几次
+        const code = (error as NodeJS.ErrnoException).code;
+        if ((code === 'EPERM' || code === 'EBUSY') && attempt < 5) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+          continue;
+        }
+        throw error;
+      }
+    }
     if (this.fsync) {
       try {
         const dirFd = openSync(dirname(file), 'r');

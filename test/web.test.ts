@@ -867,6 +867,8 @@ test('鉴权：/api/* 需要 token（header / Bearer / query），页面注入 t
     assert.ok(html.includes('"secret-token"'), '页面应注入访问令牌');
     const assets = await fetch(`${url}/assets/app.js`);
     assert.equal(assets.status, 200, '静态资源不需要 token');
+    const i18n = await fetch(`${url}/assets/i18n.js`);
+    assert.equal(i18n.status, 200, 'i18n 资源可加载');
   } finally {
     await server.close();
   }

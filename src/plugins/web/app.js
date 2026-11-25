@@ -514,6 +514,9 @@ function toast(message, isError) {
 }
 
 const AUTH_TOKEN = window.__HARNESS_TOKEN__ || '';
+const I18N = window.MHI18N;
+const t = (key, fallback) => (I18N ? I18N.translate(I18N.lang(), key, fallback) : (fallback === undefined ? key : fallback));
+if (I18N && I18N.lang() === 'en') document.documentElement.lang = 'en';
 const withToken = (path) => (AUTH_TOKEN ? `${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(AUTH_TOKEN)}` : path);
 
 async function api(path, options = {}) {
@@ -554,7 +557,15 @@ function sessionModel() {
 /* ---------------------------------- 路由 ---------------------------------- */
 
 const VIEW_PATH = { chat: '/', graph: '/graph', runs: '/runs', editor: '/editor', settings: '/settings', plugins: '/plugins', memory: '/memory' };
-const VIEW_TITLE = { chat: '对话', graph: '任务图', runs: '运行视图', editor: 'Agent', settings: '设置', plugins: '插件', memory: '记忆' };
+const VIEW_TITLE = {
+  chat: t('nav.chat', '对话'),
+  graph: t('nav.graph', '任务图'),
+  runs: t('nav.runs', '运行视图'),
+  editor: t('nav.editor', 'Agent'),
+  settings: t('nav.settings', '设置'),
+  plugins: t('nav.plugins', '插件'),
+  memory: t('nav.memory', '记忆'),
+};
 
 function viewFromPath() {
   const path = location.pathname.replace(/\/+$/, '') || '/';
@@ -639,7 +650,7 @@ function renderSidebar() {
   box.append(
     el('div', { class: 'sidebar-foot' },
       el('div', { class: 'foot-row' },
-        el('button', { class: 'foot-link', 'data-active': state.view === 'settings' ? '1' : '0', onclick: () => go('settings') }, '⚙ 设置'),
+        el('button', { class: 'foot-link', 'data-active': state.view === 'settings' ? '1' : '0', onclick: () => go('settings') }, t('sidebar.settings', '⚙ 设置')),
         el('span', { class: 'spacer' }),
         el('span', {}, '渲染'),
         el('select', {
@@ -2178,8 +2189,8 @@ function renderPlugins() {
   const byId = new Map(state.plugins.map((plugin) => [plugin.id, plugin]));
 
   inner.append(el('div', { class: 'settings-hero' },
-    el('h1', {}, '插件'),
-    el('p', {}, '照 DSH 的插件开关：启用/禁用会写工作区 .harness/plugins.json，重启服务后生效。'),
+    el('h1', {}, t('plugins.title', '插件')),
+    el('p', {}, t('plugins.subtitle', '照 DSH 的插件开关：启用/禁用会写工作区 .harness/plugins.json，重启服务后生效。')),
     el('div', { class: 'settings-kv' },
       el('span', {}, `内置清单：${state.pluginRoot || '—'}`),
       el('button', { class: 'send-btn', type: 'button', onclick: openPluginCreator }, '＋ 创建插件'),
@@ -2215,9 +2226,9 @@ function renderPlugins() {
               plugin.state === 'failed' ? el('span', { class: 'chip', 'data-tone': 'warn' }, '加载失败') : null,
               plugin.state === 'loaded' ? el('span', { class: 'chip' }, '已加载') : null,
               !plugin.builtin ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => openPluginEditor(plugin) }, '编辑') : null,
-              !plugin.builtin && !plugin.required ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => uninstallPlugin(plugin) }, '卸载') : null,
-              plugin.state === 'loaded' ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => reloadPlugin(plugin) }, '热重载') : null,
-              plugin.configSchema ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => editPluginConfig(plugin) }, '配置') : null),
+              !plugin.builtin && !plugin.required ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => uninstallPlugin(plugin) }, t('plugins.uninstall', '卸载')) : null,
+              plugin.state === 'loaded' ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => reloadPlugin(plugin) }, t('plugins.reload', '热重载')) : null,
+              plugin.configSchema ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => editPluginConfig(plugin) }, t('plugins.config', '配置')) : null),
             el('div', { class: 'hint-line' }, plugin.description || ''),
             plugin.error ? el('div', { class: 'hint-line', 'data-tone': 'warn' }, `错误：${plugin.error}`) : null,
             plugin.entry ? el('div', { class: 'hint-line plugin-entry' }, `入口：${plugin.entry}`) : null,
@@ -2243,13 +2254,14 @@ function renderPlugins() {
 
   if (state.commands.length > 0) {
     inner.append(el('section', { class: 'settings-group' },
-      el('div', { class: 'settings-head' }, el('h2', {}, '插件命令'), el('span', {}, `${state.commands.length} 个`)),
-      el('div', { class: 'plugin-list' }, ...state.commands.map((command) =>
-        el('div', { class: 'plugin-row' },
+      el('div', { class: 'settings-head' }, el('h2', {}, t('plugins.commands', '插件命令')), el('span', {}, `${state.commands.length} 个`)),
+      el('div', { class: 'plugin-list' }, ...state.commands.map((command) => {
+        return el('div', { class: 'plugin-row' },
           el('div', { class: 'plugin-main' },
             el('div', { class: 'plugin-title' }, el('span', {}, `/${command.id}`)),
             el('div', { class: 'hint-line' }, command.description || '插件注册的命令')),
-          el('button', { class: 'ghost-btn', type: 'button', onclick: () => runPluginCommand(command) }, '运行'))))));
+          el('button', { class: 'ghost-btn', type: 'button', onclick: () => runPluginCommand(command) }, t('plugins.run', '运行')));
+      }))));
   }
 
   return wrap;
@@ -3863,16 +3875,16 @@ async function restoreSnapshot(id) {
 function snapshotsSection() {
   const wrap = el('div', { class: 'settings-group' });
   wrap.append(el('div', { class: 'settings-group-head' },
-    el('h2', {}, '文件快照'),
-    el('p', {}, '每次 write/edit/apply_patch 前自动保存；可查看差异并一键恢复。')));
+    el('h2', {}, t('snapshots.title', '文件快照')),
+    el('p', {}, t('snapshots.subtitle', '每次 write/edit/apply_patch 前自动保存；可查看差异并一键恢复。'))));
   const list = el('div', { class: 'snapshots-list' });
   if (!state.sessionId) {
-    list.append(el('div', { class: 'empty' }, '先打开一个会话再查看它产生的快照。'));
+    list.append(el('div', { class: 'empty' }, t('snapshots.noSession', '先打开一个会话再查看它产生的快照。')));
   } else if (state.snapshots === null) {
     loadSnapshots();
     list.append(el('div', { class: 'empty' }, '正在读取快照…'));
   } else if (state.snapshots.length === 0) {
-    list.append(el('div', { class: 'empty' }, '这个会话还没有文件快照。'));
+    list.append(el('div', { class: 'empty' }, t('snapshots.empty', '这个会话还没有文件快照。')));
   } else {
     for (const snapshot of state.snapshots.slice(0, 50)) {
       const row = el('div', { class: 'snapshot-row' });
@@ -3881,8 +3893,8 @@ function snapshotsSection() {
         el('span', {}, new Date(snapshot.createdAt).toLocaleString()),
         el('span', {}, snapshot.existed ? '修改前' : '新建前（恢复会删除）'));
       const actions = el('div', { class: 'settings-inline' },
-        el('button', { class: 'ghost-btn', onclick: () => showSnapshot(snapshot.id) }, '对比'),
-        el('button', { class: 'ghost-btn', onclick: () => restoreSnapshot(snapshot.id) }, '恢复'));
+        el('button', { class: 'ghost-btn', onclick: () => showSnapshot(snapshot.id) }, t('snapshots.compare', '对比')),
+        el('button', { class: 'ghost-btn', onclick: () => restoreSnapshot(snapshot.id) }, t('snapshots.restore', '恢复')));
       row.append(meta, actions);
       if (state.snapshotDetail && state.snapshotDetail.id === snapshot.id) {
         row.append(el('div', { class: 'snapshot-diff' },
@@ -3908,6 +3920,18 @@ function renderAppSettings() {
   // 审批白名单：浏览器与桌面都能管理
   inner.append(approvalRulesSection());
   inner.append(snapshotsSection());
+  if (I18N) {
+    inner.append(settingsGroup(t('settings.language', '界面语言'), t('settings.languageHint', '切换后刷新页面生效'), [
+      settingsRow(t('settings.language', '界面语言'), el('select', {
+        onchange: (event) => {
+          I18N.setLang(event.target.value);
+          location.reload();
+        },
+      },
+        el('option', { value: 'zh', selected: I18N.lang() !== 'en' ? 'selected' : null }, '中文'),
+        el('option', { value: 'en', selected: I18N.lang() === 'en' ? 'selected' : null }, 'English'))),
+    ]));
+  }
 
   if (!window.adm) {
     inner.append(el('div', { class: 'empty' }, '应用设置只在桌面端可用。浏览器里请在「Agent」页配置模型与工具，或直接编辑 .harness/agents.json。'));
@@ -3923,10 +3947,10 @@ function renderAppSettings() {
   const versions = state.desktopVersions || {};
 
   inner.append(el('div', { class: 'settings-hero' },
-    el('h1', {}, '设置'),
-    el('p', {}, '改完保存会重启 agent 服务；工作区里的会话与账本都不会丢。')));
+    el('h1', {}, t('settings.title', '设置')),
+    el('p', {}, t('settings.subtitle', '改完保存会重启 agent 服务；工作区里的会话与账本都不会丢。'))));
 
-  inner.append(settingsGroup('工作区', 'agent 的读写边界与数据落点', [
+  inner.append(settingsGroup(t('settings.workspace', '工作区'), 'agent 的读写边界与数据落点', [
     settingsRow('工作区目录', el('div', { class: 'settings-inline' },
       settingsInput(draft.workspace, (value) => { draft.workspace = value; }),
       el('button', { class: 'ghost-btn', onclick: async () => {
@@ -3937,18 +3961,18 @@ function renderAppSettings() {
     settingsRow('Node 运行时', settingsInput(draft.nodePath || '', (value) => { draft.nodePath = value; }, { placeholder: '留空 = 使用 App 自带的 runtime/node.exe' }), '仅在自带运行时不可用时才需要指定'),
   ]));
 
-  inner.append(settingsGroup('模型', '留空 API Key 时以离线 mock 模式运行', [
+  inner.append(settingsGroup(t('settings.model', '模型'), '留空 API Key 时以离线 mock 模式运行', [
     settingsRow('API Key', settingsInput(draft.apiKey || '', (value) => { draft.apiKey = value; }, { type: 'password' }),
       draft.apiKey ? '会保存在本机配置里' : '当前为空：不联网，只验证界面与工具链路'),
     settingsRow('Base URL', settingsInput(draft.baseUrl || '', (value) => { draft.baseUrl = value; })),
     settingsRow('模型名', settingsInput(draft.model || '', (value) => { draft.model = value; }, { placeholder: '留空 = 用各模式 agent 里的 model' })),
   ]));
 
-  inner.append(settingsGroup('Agent', '模型、工具、边界与上下文在「Agent」页按模式配置', [
+  inner.append(settingsGroup(t('settings.agent', 'Agent'), '模型、工具、边界与上下文在「Agent」页按模式配置', [
     el('span', { class: 'hint-line' }, '不再使用 profiles.json；每个模式一份 agent，在「Agent」页改。'),
   ]));
 
-  inner.append(settingsGroup('更新', '检查 latest.json，下载并通过 sha256 校验后覆盖安装', [
+  inner.append(settingsGroup(t('settings.update', '更新'), '检查 latest.json，下载并通过 sha256 校验后覆盖安装', [
     settingsRow('更新源', settingsInput(draft.updateFeed || '', (value) => { draft.updateFeed = value; }, { placeholder: 'https://…/latest.json 或本地路径' }), '留空 = 不自动检查'),
     settingsRow('当前版本', el('div', { class: 'settings-kv' },
       el('span', {}, `v${versions.app || '0.1.0'}`),
@@ -3968,7 +3992,7 @@ function renderAppSettings() {
       } }, '检查更新'))),
   ]));
 
-  inner.append(settingsGroup('关于', '', [
+  inner.append(settingsGroup(t('settings.about', '关于'), '', [
     settingsRow('版本', el('div', { class: 'settings-kv' },
       el('span', {}, `v${versions.app || '0.1.0'}`),
       el('span', {}, `Electron ${versions.electron || '—'}`),
