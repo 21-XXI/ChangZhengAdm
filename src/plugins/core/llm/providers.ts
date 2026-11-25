@@ -176,7 +176,7 @@ export function resolveProvider(
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedProvider {
   const requested = profile?.model.provider;
-  const baseUrlOverride = profile?.model.baseUrl;
+  const baseUrlOverride = profile?.model.baseUrl ?? env.HARNESS_BASE_URL;
   const providerId = requested ?? table.defaultProvider ?? 'deepseek';
   const builtin = table.providers[providerId];
 

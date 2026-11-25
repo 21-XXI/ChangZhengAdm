@@ -71,6 +71,13 @@ test('供应商配置：内置合并、文件覆盖、env 密钥与 baseUrl 覆�
     { OPENAI_API_KEY: 'x' } as NodeJS.ProcessEnv,
   );
   assert.equal(override.baseUrl, 'https://proxy.test/v1');
+
+  const legacyEnv = resolveProvider(
+    table,
+    baseProfile,
+    { OPENAI_API_KEY: 'x', HARNESS_BASE_URL: 'https://legacy.test/v1' } as NodeJS.ProcessEnv,
+  );
+  assert.equal(legacyEnv.baseUrl, 'https://legacy.test/v1', '保留 HARNESS_BASE_URL 兼容');
 });
 
 test('OpenAI 兼容：本地端点允许无 key，流式文本/用量', async () => {
