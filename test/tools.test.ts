@@ -33,7 +33,7 @@ test('注册表拒绝重名，schema 只暴露白名单字段', () => {
 
   const [schema] = registry.schemas();
   assert.deepEqual(Object.keys(schema).sort(), ['description', 'name', 'parameters']);
-  assert.equal((schema as Record<string, unknown>).run, undefined);
+  assert.equal((schema as unknown as Record<string, unknown>).run, undefined);
 });
 
 test('参数校验：缺必填 / 类型不对 / 非法 JSON', async () => {

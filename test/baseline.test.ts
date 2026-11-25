@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { buildBaselineGraph, compareRuns, splitByKind } from '../src/plugins/workflow/orchestrator/baseline.ts';
 import type { Run, TaskGraph } from '../src/plugins/workflow/orchestrator/types.ts';
 
-const graph: TaskGraph = {
+const graph = {
   id: 'g1',
   brief: '给 scope 补 dist 拒绝规则',
   nodes: [
@@ -24,7 +24,7 @@ const graph: TaskGraph = {
       acceptance: [{ kind: 'cmd', cmd: 'node --test test/scope.test.ts' }],
     },
   ],
-};
+} as unknown as TaskGraph;
 
 function runOf(id: string, kind: Run['kind'], input: number, output: number, retries = 0): Run {
   return {

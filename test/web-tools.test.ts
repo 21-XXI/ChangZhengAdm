@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -24,7 +25,7 @@ function call(name: string, args: Record<string, unknown>) {
   return { callId: `call_${name}`, name, arguments: JSON.stringify(args) };
 }
 
-function listen(handler: Parameters<typeof createServer>[0]): Promise<{ port: number; close: () => Promise<void> }> {
+function listen(handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<{ port: number; close: () => Promise<void> }> {
   return new Promise((resolve) => {
     const server = createServer(handler);
     server.listen(0, '127.0.0.1', () => {

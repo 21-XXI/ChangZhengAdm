@@ -205,12 +205,12 @@ test('角色 MCP：按节点指令自动匹配；节点 mcpTools 显式覆盖', 
     { name: 'browser__screenshot', server: 'browser', originalName: 'screenshot', description: '打开网页并截图' },
     { name: 'db__query', server: 'db', originalName: 'query', description: 'Run SQL against the database' },
   ];
-  const graphs: TaskGraph[] = [
+  const graphs = [
     { id: 'g1', brief: '演示', nodes: [{ id: 'n1', title: '前端验收', profile: 'p', instruction: '用浏览器截图', dependsOn: [] }] },
     { id: 'g2', brief: '演示', nodes: [{
       id: 'n1', title: '查库', profile: 'p', instruction: '用浏览器截图', dependsOn: [], mcpTools: ['db__query'],
     }] },
-  ];
+  ] as unknown as TaskGraph[];
   const profiles: HarnessProfile[] = [{
     id: 'p', name: 'p', role: 'p', model: { provider: 'mock', model: 'mock' },
     tools: { include: ['read'] }, scope: { read: ['**'], write: [] },
@@ -263,7 +263,7 @@ test('没有 token 上限：即使 profile 写了 maxInputTokens 也不掐断，
     name: 'ping', description: 'ping', parameters: { type: 'object', properties: {} },
     isConcurrencySafe: () => true, run: async () => ({ ok: true }),
   });
-  const graph: TaskGraph = { id: 'g', brief: 'x', nodes: [{ id: 'n1', title: 'n', profile: 'p', instruction: 'x', dependsOn: [] }] };
+  const graph = { id: 'g', brief: 'x', nodes: [{ id: 'n1', title: 'n', profile: 'p', instruction: 'x', dependsOn: [] }] } as unknown as TaskGraph;
   const store = new SessionStore(mkdtempSync(join(root, 'nolimit-')));
 
   const run = await executeGraph(graph, {
@@ -302,10 +302,10 @@ test('节点审批：需要批准的工具走传入的会话 hooks（ask），�
       return 'allowed-once';
     },
   });
-  const graph: TaskGraph = {
+  const graph = {
     id: 'g', brief: 'x',
     nodes: [{ id: 'n1', title: 'n', profile: 'p', instruction: 'x', dependsOn: [] }],
-  };
+  } as unknown as TaskGraph;
   const profiles: HarnessProfile[] = [{
     id: 'p', name: 'p', role: 'p',
     model: { provider: 'mock', model: 'mock' },

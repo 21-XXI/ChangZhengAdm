@@ -68,7 +68,7 @@ function startServer(
     responder?: (req: LlmRequest) => StreamChunk[];
     pluginRoot?: string;
     pluginsConfigPath?: string;
-    pluginRoutes?: () => Array<{ method: string; path: string; handler: (req: unknown, res: unknown) => void }>;
+    pluginRoutes?: () => import('../src/kernel/plugin/types.ts').PluginWebRoute[];
     maxBodyBytes?: number;
     approvalsPath?: string;
     agents?: AgentStore;
@@ -668,7 +668,7 @@ test('渲染器插件、样式与单页壳可访问', async () => {
 });
 
 test('插件路由：在 404 之前处理，核心 API 仍优先', async () => {
-  const routes = [
+  const routes: import('../src/kernel/plugin/types.ts').PluginWebRoute[] = [
     {
       method: 'GET',
       path: '/api/plugin-ping',
@@ -981,7 +981,7 @@ test('运行视图：可以为已完成的编排运行启动基线对照', async
         acceptance: [{ kind: 'cmd', cmd: 'pnpm test' }],
       },
     ],
-  };
+  } as unknown as import('../src/plugins/workflow/orchestrator/types.ts').TaskGraph;
   runStore.save({
     id: 'run_done',
     graphId: 'g1',
@@ -1000,7 +1000,7 @@ test('运行视图：可以为已完成的编排运行启动基线对照', async
     store,
     model: 'mock',
     runStore,
-    runGraph,
+    runGraph: runGraph as any,
     baselineProfileId: 'implement',
     runtimeFactory: (session, ui) =>
       new Agent({ session, registry: new ToolRegistry(), llm: new MockAdapter(() => []), model: 'mock', hooks: ui.hooks }),

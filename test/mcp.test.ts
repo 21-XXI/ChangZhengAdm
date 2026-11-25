@@ -12,6 +12,7 @@ import { suggestionConfig, suggestMcpServers } from '../src/plugins/mcp/suggesti
 import { HttpTransport } from '../src/plugins/mcp/transport.ts';
 import type { Transport } from '../src/plugins/mcp/transport.ts';
 import { loadMcpConfig } from '../src/plugins/mcp/config.ts';
+import type { RoleSpec } from '../src/plugins/workflow/orchestrator/types.ts';
 import { defineTool, ToolRegistry } from '../src/kernel/tools/registry.ts';
 import type { ToolContext } from '../src/kernel/tools/pipeline.ts';
 import { runTool } from '../src/kernel/tools/pipeline.ts';
@@ -237,10 +238,17 @@ test('MCP 按需匹配：浏览器/GitHub 命中，无关任务不塞工具；�
   assert.deepEqual(matchMcpTools('数据库里查订单', infos), ['db__query']);
   assert.deepEqual(matchMcpTools('改一下 README 的错别字', infos), [], '无关任务不应把 MCP 工具全塞进来');
 
-  const node = { id: 'n1', title: '实现', profile: 'implement', instruction: '改 README', dependsOn: [] };
+  const node = {
+    id: 'n1',
+    title: '实现',
+    profile: 'implement',
+    instruction: '改 README',
+    dependsOn: [],
+    role: { name: 'implement', tools: ['read'], scope: { read: ['**'], write: [] } } as RoleSpec,
+  };
   assert.deepEqual(resolveNodeMcpTools({ ...node, mcpTools: ['db__query'] }, '浏览器测试', infos), ['db__query']);
   assert.deepEqual(resolveNodeMcpTools({ ...node, mcpTools: [] }, '浏览器测试', infos), [], '空数组 = 显式不用');
-  assert.deepEqual(resolveNodeMcpTools({ ...node, role: { tools: ['read'], scope: { read: ['**'], write: [] }, mcpTools: ['github__search_issues'] } }, '浏览器测试', infos), ['github__search_issues']);
+  assert.deepEqual(resolveNodeMcpTools({ ...node, role: { tools: ['read'], scope: { read: ['**'], write: [] }, mcpTools: ['github__search_issues'] } as RoleSpec }, '浏览器测试', infos), ['github__search_issues']);
 });
 
 /* ------------------------------- HTTP 传输 ------------------------------- */

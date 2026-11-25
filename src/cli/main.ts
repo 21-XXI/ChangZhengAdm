@@ -641,6 +641,9 @@ async function main(): Promise<void> {
   });
 
   externalApproval = async (sandbox) => {
+    if (!hooks.preExecute) {
+      throw new HarnessError('APPROVAL_UNAVAILABLE', '当前运行没有审批通道，无法启动外部 agent');
+    }
     const decision = await hooks.preExecute(
       { callId: `external_${Date.now()}`, name: 'external_agent', arguments: JSON.stringify({ sandbox }) },
       { name: 'external_agent', requiresApproval: true } as any,

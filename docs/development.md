@@ -39,13 +39,13 @@ dist\ChangZheng ADM\ChangZheng ADM.exe
 ## 提交前检查
 
 1. `node --test --test-isolation=none test/*.test.ts` 全绿
-2. `npm run typecheck`（TypeScript 只做类型检查；生产代码不依赖 npm 运行时包）
+2. `npm run typecheck`（严格模式；先查 `src`，再用 `tsconfig.test.json` 把 `test` 也纳入）
 3. `npm run check`（四个纯 JS 文件的语法检查）
 4. `node src/gen-exported-functions.mjs` 后 `git diff --exit-code src/exported-functions.json`
 5. 桌面构建成功
 6. 确认 `.harness/`、`dist/`、`desktop/.cache/` 未提交
 
-CI（`.github/workflows/ci.yml`）在 Node 24 上跑测试、`npm ci && npm run typecheck`、语法检查和导出清单新鲜度。
+CI（`.github/workflows/ci.yml`）在 Node 24 上跑测试、`npm ci && npm run typecheck`（src + test 两套配置）、语法检查和导出清单新鲜度。
 
 ## 目录约定
 

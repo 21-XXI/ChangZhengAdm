@@ -10,6 +10,8 @@
 import type { ToolDef, ToolContext } from './registry.ts';
 import { HarnessError, isAbortError } from '../ids.ts';
 
+export type { ToolContext } from './registry.ts';
+
 export interface ToolCallInput {
   callId: string;
   name: string;

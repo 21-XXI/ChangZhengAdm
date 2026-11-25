@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+// @ts-expect-error 桌面构建脚本是纯 .mjs，没有类型声明
 import { packAsar } from '../desktop/tools/asar.mjs';
 
 const root = process.cwd();
@@ -141,7 +142,7 @@ test('构建脚本：语法可编译，且输出路径被限制在仓库内', ()
   for (const file of ['build.mjs', 'dev.mjs', 'fetch-electron.mjs', 'asar.mjs']) {
     // 受限沙箱里 Node 的管道会被拦（spawnSync 返回 status=null / EPERM），
     // 这时改用继承 stdio 再查一次：语法错误仍会打到 stderr，检查不会因此被跳过。
-    let result = spawnSync(node, ['--check', join(desktop, 'tools', file)], { encoding: 'utf8' });
+    let result: { status: number | null; stderr?: string | Buffer } = spawnSync(node, ['--check', join(desktop, 'tools', file)], { encoding: 'utf8' });
     if (result.status === null) {
       result = spawnSync(node, ['--check', join(desktop, 'tools', file)], { stdio: ['ignore', 'ignore', 'inherit'] });
     }

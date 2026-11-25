@@ -82,14 +82,14 @@ test('采样器：每个任务跑两次（编排 + 基线），基线图只有�
     { id: 't2', brief: 'brief 2' },
   ];
 
-  const graph: TaskGraph = {
+  const graph = {
     id: 'g',
     brief: 'b',
     nodes: [
       { id: 'n1', title: '一', profile: 'implement', instruction: 'x', dependsOn: [] },
       { id: 'n2', title: '二', profile: 'verify', instruction: 'y', dependsOn: ['n1'] },
     ],
-  };
+  } as unknown as TaskGraph;
 
   const report = await runBench(tasks, {
     baselineProfileId: 'implement',

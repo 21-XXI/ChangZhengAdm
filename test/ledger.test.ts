@@ -101,7 +101,7 @@ test('执行器在每个节点后回调 onRunUpdate（供落盘）', async () =>
         { kind: 'finish', reason: 'stop' },
       ]),
     makeTools: () => [],
-    onRunUpdate: (run) => snapshots.push(JSON.parse(JSON.stringify(run))),
+    onRunUpdate: (run: unknown) => snapshots.push(JSON.parse(JSON.stringify(run))),
   } as any);
 
   // 起步一次 + 每节点一次 + 收尾一次

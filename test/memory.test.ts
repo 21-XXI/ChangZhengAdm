@@ -107,7 +107,7 @@ test('记忆库：崩溃留下的半条记录被截断，其余数据保留', ()
   // 截断后还能继续追加，链继续接上
   const third = reopened.append(seed({ episodeId: 'ep_c' }));
   assert.deepEqual(readFileSync(file, 'utf8').includes('ep_c'), true);
-  assert.ok(third.hash.startsWith('sha256:'));
+  assert.ok(third.hash!.startsWith('sha256:'));
   reopened.close();
   assert.ok(before.length > 0);
 });
@@ -499,7 +499,7 @@ test('首轮注入：contextProvider 只在该会话第一次 turn 生效，且�
   await agent.send('再修一下');
   assert.equal(calls, 1, '第二次 turn 不应再注入');
 
-  const events = session.events as Array<{ type: string; data: { content?: string } }>;
+  const events = session.events as unknown as Array<{ type: string; data: { content?: string } }>;
   const capsuleIndex = events.findIndex((event) => event.type === 'system/message' && (event.data.content ?? '').includes('## 记忆'));
   const userIndex = events.findIndex((event) => event.type === 'user/message');
   assert.ok(capsuleIndex > 0 && capsuleIndex < userIndex, '胶囊要排在 user/message 之前');

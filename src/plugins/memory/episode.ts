@@ -141,7 +141,8 @@ export interface SessionEventPayload {
   sessionId: string;
   mode?: string;
   model?: string;
-  type: string;
+  /** 事件类型；createTurnState 只需要会话/模式/模型，可省略 */
+  type?: string;
   data?: unknown;
 }
 
