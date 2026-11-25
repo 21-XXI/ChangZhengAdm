@@ -371,7 +371,7 @@ export class WebServer {
         return send(
           res,
           200,
-          this.appHtml.replace('__HARNESS_TOKEN__', JSON.stringify(this.options.authToken ?? '')),
+          this.appHtml.replace('__HARNESS_TOKEN_VALUE__', JSON.stringify(this.options.authToken ?? '')),
           'text/html',
           NO_STORE,
         );

@@ -920,7 +920,8 @@ test('鉴权：/api/* 需要 token（header / Bearer / query），页面注入 t
     assert.equal(query.status, 200);
     const page = await fetch(`${url}/`);
     const html = await page.text();
-    assert.ok(html.includes('"secret-token"'), '页面应注入访问令牌');
+    assert.ok(html.includes('window.__HARNESS_TOKEN__ = "secret-token"'), '页面应在正确位置注入访问令牌');
+    assert.ok(!html.includes('window.__HARNESS_TOKEN_VALUE__'), '占位符应被替换');
     const assets = await fetch(`${url}/assets/app.js`);
     assert.equal(assets.status, 200, '静态资源不需要 token');
     const i18n = await fetch(`${url}/assets/i18n.js`);
