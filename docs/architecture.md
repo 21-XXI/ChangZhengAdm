@@ -28,6 +28,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `pricing.ts` | 模型定价与成本折算（无价格时返回 null） |
 | `logging.ts` / `metrics.ts` | 结构化 JSONL 日志与进程内计数 |
 | `workspace-lock.ts` | 跨会话工作区写锁（陈旧锁接管） |
+| `snapshots.ts` | 写前快照、diff 数据源与恢复 |
 | `compact.ts` / `tokens.ts` | 上下文压力与压缩 |
 | `plugin/` | manifest、context、host、loader |
 

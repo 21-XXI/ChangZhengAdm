@@ -886,3 +886,41 @@ textarea.mono, pre.mono { font-family: var(--mh-mono); font-size: var(--mh-code-
   #frame[data-sidebar="collapsed"] #sidebar { display: none; }
 }
 
+.snapshot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line, rgba(127, 127, 127, 0.18));
+  flex-wrap: wrap;
+}
+.snapshot-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  min-width: 240px;
+}
+.snapshot-diff {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: 100%;
+  margin-top: 8px;
+}
+.snapshot-diff-col pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.08);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .snapshot-diff { grid-template-columns: 1fr; }
+}
+

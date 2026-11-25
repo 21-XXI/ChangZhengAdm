@@ -117,6 +117,8 @@ export interface WebServerOptions {
   approvalsPath?: string;
   /** 隔离不完整时强制逐次审批（shell）；返回警告文本 */
   forceAskFor?: (tool: string) => string | null;
+  /** 本地访问令牌；设置后所有 /api/* 需要 header 或 ?token= */
+  authToken?: string;
   /** 快照根目录（默认 <cwd>/.harness/snapshots） */
   snapshotsPath?: string;
   /** 派生 SQLite 索引（可选；会话列表/搜索用） */
@@ -313,6 +315,15 @@ export class WebServer {
     const guarded = this.guardRequest(req);
     if (guarded) return send(res, 403, { error: guarded });
 
+    if (this.options.authToken && url.pathname.startsWith('/api/')) {
+      const header = String(req.headers['x-harness-token'] ?? '');
+      const bearer = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+      const query = url.searchParams.get('token') ?? '';
+      if (header !== this.options.authToken && bearer !== this.options.authToken && query !== this.options.authToken) {
+        return send(res, 401, { error: '缺少或错误的访问令牌（HARNESS_WEB_TOKEN）' });
+      }
+    }
+
     try {
       // 单页 AppFrame：四个视图共用一个壳，路由由前端处理
       if (
@@ -329,7 +340,13 @@ export class WebServer {
           url.pathname === '/memory' ||
       url.pathname === '/plugins')
       ) {
-        return send(res, 200, this.appHtml, 'text/html', NO_STORE);
+        return send(
+          res,
+          200,
+          this.appHtml.replace('__HARNESS_TOKEN__', JSON.stringify(this.options.authToken ?? '')),
+          'text/html',
+          NO_STORE,
+        );
       }
 
       if (req.method === 'GET' && url.pathname === '/assets/app.js') {

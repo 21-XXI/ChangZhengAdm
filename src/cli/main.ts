@@ -4,6 +4,7 @@
  * 这一层只做四件事：装配依赖、渲染流、接审批通道、处理中断。不含任何 Agent 逻辑。
  */
 
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1094,6 +1095,8 @@ async function main(): Promise<void> {
   if (options.serve) {
     const runStore = new RunStore(join(options.cwd, '.harness', 'runs'));
     if (!webCreate) throw new HarnessError('PLUGIN_MISSING', 'web 插件未加载');
+    // 本机页面通过注入的 token 访问 API；脚本可用 HARNESS_WEB_TOKEN 固定它
+    const authToken = process.env.HARNESS_WEB_TOKEN || randomBytes(24).toString('hex');
     const server = webCreate({
       cwd: options.cwd,
       workspace,
@@ -1101,6 +1104,7 @@ async function main(): Promise<void> {
       index,
       metrics,
       logger,
+      authToken,
       model: options.model,
       defaultMode: options.mode,
       modeRuntime,

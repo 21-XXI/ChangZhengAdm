@@ -482,6 +482,10 @@ const state = {
   memorySettings: null,
   /** 审批白名单（服务端持久化） */
   approvalRules: [],
+  /** 文件快照（写前回滚点） */
+  snapshots: null,
+  snapshotsLoading: false,
+  snapshotDetail: null,
 };
 
 /* ---------------------------------- 工具 ---------------------------------- */
@@ -508,10 +512,17 @@ function toast(message, isError) {
   toast.timer = setTimeout(() => { node.className = 'toast'; }, 3600);
 }
 
+const AUTH_TOKEN = window.__HARNESS_TOKEN__ || '';
+const withToken = (path) => (AUTH_TOKEN ? `${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(AUTH_TOKEN)}` : path);
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
-    headers: { 'content-type': 'application/json' },
     ...options,
+    headers: {
+      'content-type': 'application/json',
+      ...(AUTH_TOKEN ? { 'x-harness-token': AUTH_TOKEN } : {}),
+      ...(options.headers || {}),
+    },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
   const data = await response.json().catch(() => ({}));
@@ -1680,7 +1691,7 @@ function openSession(id) {
 }
 
 function connectSession(id) {
-  const es = new EventSource(`/api/sessions/${id}/stream`);
+  const es = new EventSource(withToken(`/api/sessions/${id}/stream`));
   state.chat.es = es;
 
   es.addEventListener('history', (event) => {
@@ -1897,7 +1908,7 @@ function openRunStream(run) {
   closeRunStream(null);
   state.run = runFromList(run);
   state.runStreamId = run.id;
-  const es = new EventSource(`/api/runs/${run.id}/stream`);
+  const es = new EventSource(withToken(`/api/runs/${run.id}/stream`));
   state.runStream = es;
 
   es.addEventListener('snapshot', (event) => {
@@ -3733,6 +3744,94 @@ async function saveDesktopSettings() {
   }
 }
 
+async function loadSnapshots() {
+  if (!state.sessionId || state.snapshotsLoading) return;
+  state.snapshotsLoading = true;
+  try {
+    const data = await api(`/api/snapshots?session=${encodeURIComponent(state.sessionId)}`);
+    state.snapshots = data.snapshots || [];
+  } catch (error) {
+    state.snapshots = [];
+    toast(error.message, true);
+  } finally {
+    state.snapshotsLoading = false;
+    renderMain();
+  }
+}
+
+async function showSnapshot(id) {
+  if (state.snapshotDetail && state.snapshotDetail.id === id) {
+    state.snapshotDetail = null;
+    renderMain();
+    return;
+  }
+  try {
+    const data = await api(`/api/snapshots/${encodeURIComponent(id)}`);
+    state.snapshotDetail = {
+      id,
+      before: String(data.before ?? ''),
+      current: String(data.current ?? ''),
+      existed: Boolean(data.snapshot?.existed),
+    };
+    renderMain();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function restoreSnapshot(id) {
+  if (!window.confirm('恢复这个快照会覆盖当前文件内容，继续？')) return;
+  try {
+    await api(`/api/snapshots/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+    toast('已恢复到写前内容');
+    state.snapshots = null;
+    state.snapshotDetail = null;
+    renderMain();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function snapshotsSection() {
+  const wrap = el('div', { class: 'settings-group' });
+  wrap.append(el('div', { class: 'settings-group-head' },
+    el('h2', {}, '文件快照'),
+    el('p', {}, '每次 write/edit/apply_patch 前自动保存；可查看差异并一键恢复。')));
+  const list = el('div', { class: 'snapshots-list' });
+  if (!state.sessionId) {
+    list.append(el('div', { class: 'empty' }, '先打开一个会话再查看它产生的快照。'));
+  } else if (state.snapshots === null) {
+    loadSnapshots();
+    list.append(el('div', { class: 'empty' }, '正在读取快照…'));
+  } else if (state.snapshots.length === 0) {
+    list.append(el('div', { class: 'empty' }, '这个会话还没有文件快照。'));
+  } else {
+    for (const snapshot of state.snapshots.slice(0, 50)) {
+      const row = el('div', { class: 'snapshot-row' });
+      const meta = el('div', { class: 'snapshot-meta' },
+        el('code', {}, snapshot.path),
+        el('span', {}, new Date(snapshot.createdAt).toLocaleString()),
+        el('span', {}, snapshot.existed ? '修改前' : '新建前（恢复会删除）'));
+      const actions = el('div', { class: 'settings-inline' },
+        el('button', { class: 'ghost-btn', onclick: () => showSnapshot(snapshot.id) }, '对比'),
+        el('button', { class: 'ghost-btn', onclick: () => restoreSnapshot(snapshot.id) }, '恢复'));
+      row.append(meta, actions);
+      if (state.snapshotDetail && state.snapshotDetail.id === snapshot.id) {
+        row.append(el('div', { class: 'snapshot-diff' },
+          el('div', { class: 'snapshot-diff-col' },
+            el('strong', {}, '写前（-）'),
+            el('pre', {}, state.snapshotDetail.before.slice(0, 6000) || '（文件原本不存在）')),
+          el('div', { class: 'snapshot-diff-col' },
+            el('strong', {}, '当前（+）'),
+            el('pre', {}, state.snapshotDetail.current.slice(0, 6000)))));
+      }
+      list.append(row);
+    }
+  }
+  wrap.append(list);
+  return wrap;
+}
+
 function renderAppSettings() {
   const wrap = el('div', { class: 'panel settings-panel' });
   const inner = el('div', { class: 'panel-inner settings-inner' });
@@ -3740,6 +3839,7 @@ function renderAppSettings() {
 
   // 审批白名单：浏览器与桌面都能管理
   inner.append(approvalRulesSection());
+  inner.append(snapshotsSection());
 
   if (!window.adm) {
     inner.append(el('div', { class: 'empty' }, '应用设置只在桌面端可用。浏览器里请在「Agent」页配置模型与工具，或直接编辑 .harness/agents.json。'));

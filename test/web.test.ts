@@ -74,6 +74,7 @@ function startServer(
     approvalsPath?: string;
     agents?: AgentStore;
     metrics?: Metrics;
+    authToken?: string;
   } = {},
 ) {
   const store = new SessionStore(mkdtempSync(join(root, 'srv-')));
@@ -113,6 +114,7 @@ function startServer(
     maxBodyBytes: options.maxBodyBytes,
     approvalsPath: options.approvalsPath,
     metrics: options.metrics,
+    authToken: options.authToken,
     agents: options.agents,
     runtimeFactory: (session, ui) =>
       new Agent({
@@ -796,6 +798,28 @@ test('health：返回 ok / uptime / 会话数', async () => {
     assert.ok(body.uptimeMs >= 0);
     assert.equal(body.sessions, 0);
     assert.equal(body.running, 0);
+  } finally {
+    await server.close();
+  }
+});
+
+test('鉴权：/api/* 需要 token（header / Bearer / query），页面注入 token', async () => {
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], { authToken: 'secret-token' });
+  const { url } = await server.listen();
+  try {
+    const denied = await fetch(`${url}/api/sessions`);
+    assert.equal(denied.status, 401);
+    const header = await fetch(`${url}/api/sessions`, { headers: { 'x-harness-token': 'secret-token' } });
+    assert.equal(header.status, 200);
+    const bearer = await fetch(`${url}/api/sessions`, { headers: { authorization: 'Bearer secret-token' } });
+    assert.equal(bearer.status, 200);
+    const query = await fetch(`${url}/api/sessions?token=secret-token`);
+    assert.equal(query.status, 200);
+    const page = await fetch(`${url}/`);
+    const html = await page.text();
+    assert.ok(html.includes('"secret-token"'), '页面应注入访问令牌');
+    const assets = await fetch(`${url}/assets/app.js`);
+    assert.equal(assets.status, 200, '静态资源不需要 token');
   } finally {
     await server.close();
   }
