@@ -233,6 +233,8 @@
     "createWebSearchTool",
     "isPrivateAddress"
   ],
+  "plugins/external-console/index.ts": [],
+  "plugins/external-console/pty-manager.ts": [],
   "plugins/mcp/catalog.ts": [
     "describeMcpSelection",
     "matchMcpTools",

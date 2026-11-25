@@ -453,6 +453,7 @@ const state = {
   providersDefault: null,
   providersLoading: false,
   externalConsole: { runId: null, text: '', status: 'idle', error: '', es: null, history: null, interactive: false },
+  pty: { available: null, runId: null, text: '', status: 'idle', error: '', es: null, runs: null },
   plugins: [],
   commands: [],
   pluginRoot: '',
@@ -3457,6 +3458,7 @@ function renderAgents() {
       field('压缩保留（0–1）', numberOf(agent.compaction?.retainRatio ?? 0.16, (value) => { agent.compaction = { ...(agent.compaction || {}), retainRatio: value }; })))));
 
   inner.append(externalConsoleSection());
+  inner.append(ptySection());
 
   inner.append(el('div', { class: 'form-row' },
     el('button', { class: 'send-btn', type: 'button', onclick: saveAgents }, '保存 Agent 配置'),
@@ -4223,6 +4225,161 @@ function externalConsoleSection() {
     }
     wrap.append(el('div', { class: 'settings-head' }, el('h2', {}, '最近运行')), history);
   }
+  return wrap;
+}
+
+async function loadPty() {
+  try {
+    const data = await api('/api/external/pty');
+    state.pty.available = true;
+    state.pty.runs = data.runs || [];
+  } catch {
+    state.pty.available = false;
+  }
+  renderMain();
+}
+
+function attachPtyStream(runId) {
+  if (state.pty.es) state.pty.es.close();
+  const es = new EventSource(withToken(`/api/external/pty/${runId}/stream`));
+  state.pty.es = es;
+  es.addEventListener('snapshot', (event) => {
+    const data = JSON.parse(event.data);
+    if (!data.run) return;
+    state.pty.text = data.run.output || '';
+    state.pty.status = data.run.status;
+    state.pty.error = data.run.error || '';
+    const output = document.getElementById('pty-output');
+    if (output) output.textContent = state.pty.text;
+    if (data.run.status !== 'running') finishPtyStream();
+  });
+  es.addEventListener('data', (event) => {
+    const data = JSON.parse(event.data);
+    if (typeof data.data !== 'string') return;
+    state.pty.text += data.data;
+    const output = document.getElementById('pty-output');
+    if (output) {
+      output.textContent += data.data;
+      output.scrollTop = output.scrollHeight;
+    }
+  });
+  es.addEventListener('status', (event) => {
+    const data = JSON.parse(event.data);
+    if (!data.run) return;
+    state.pty.status = data.run.status;
+    state.pty.error = data.run.error || '';
+    state.pty.text = data.run.output || state.pty.text;
+    if (data.run.status !== 'running') finishPtyStream();
+  });
+}
+
+function finishPtyStream() {
+  if (state.pty.es) {
+    state.pty.es.close();
+    state.pty.es = null;
+  }
+  renderMain();
+}
+
+async function startPty() {
+  const backend = document.getElementById('pty-backend')?.value ?? '';
+  const prompt = document.getElementById('pty-prompt')?.value ?? '';
+  const allowNetwork = Boolean(document.getElementById('pty-network')?.checked);
+  const allowWrite = Boolean(document.getElementById('pty-write')?.checked);
+  if (!backend) {
+    toast('先选后端', true);
+    return;
+  }
+  if (!window.confirm(`以伪终端启动 ${backend}？\n联网：${allowNetwork ? '是' : '否'} · 写工作区：${allowWrite ? '是' : '否'}`)) return;
+  try {
+    const data = await api('/api/external/pty', {
+      method: 'POST',
+      body: { backend, prompt, allowNetwork, allowWrite, confirm: true, cols: 120, rows: 30 },
+    });
+    const run = data.run;
+    state.pty.runId = run.id;
+    state.pty.text = '';
+    state.pty.status = run.status;
+    state.pty.error = '';
+    attachPtyStream(run.id);
+    renderMain();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function sendPtyInput() {
+  const field = document.getElementById('pty-input');
+  if (!field?.value || !state.pty.runId) return;
+  const text = field.value;
+  field.value = '';
+  try {
+    await api(`/api/external/pty/${encodeURIComponent(state.pty.runId)}/input`, {
+      method: 'POST',
+      body: { data: `${text}\r` },
+    });
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function stopPty() {
+  if (!state.pty.runId) return;
+  try {
+    await api(`/api/external/pty/${encodeURIComponent(state.pty.runId)}/stop`, { method: 'POST' });
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function ptySection() {
+  const wrap = el('div', { class: 'settings-group' });
+  if (state.pty.available === null) {
+    loadPty();
+    return wrap;
+  }
+  if (state.pty.available === false) {
+    wrap.append(el('div', { class: 'hint-line' }, 'PTY 终端未启用：在「插件」页启用 external-console（需要 node-pty）。'));
+    return wrap;
+  }
+  wrap.append(el('div', { class: 'settings-head' },
+    el('h2', {}, '外部 CLI 终端（PTY）'),
+    el('span', { class: 'hint-line' }, '伪终端；每次启动确认')));
+  const backends = (state.agentBackends || []).filter((item) => item.available !== false);
+  const select = el('select', { class: 'question-input', id: 'pty-backend' },
+    ...backends.map((item) => el('option', { value: item.id }, `${item.title || item.id}${item.network === 'host' ? ' · 联网' : ''}`)));
+  const prompt = el('textarea', { class: 'question-input', id: 'pty-prompt', placeholder: '可选：作为 {prompt} 传给 CLI' });
+  const network = el('input', { type: 'checkbox', id: 'pty-network', checked: '1' });
+  const write = el('input', { type: 'checkbox', id: 'pty-write' });
+  const running = state.pty.status === 'running';
+  const input = el('input', {
+    class: 'question-input',
+    id: 'pty-input',
+    placeholder: '输入到终端（回车发送）',
+    onkeydown: (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void sendPtyInput();
+      }
+    },
+  });
+  wrap.append(
+    el('div', { class: 'form-row' }, select),
+    el('div', { class: 'form-row' }, prompt),
+    el('div', { class: 'settings-inline' },
+      el('label', { class: 'hint-line' }, network, ' 允许联网'),
+      el('label', { class: 'hint-line' }, write, ' 允许写工作区')),
+    el('div', { class: 'settings-inline' },
+      el('button', { class: 'send-btn', type: 'button', disabled: running ? 'disabled' : null, onclick: startPty }, '启动终端'),
+      el('button', { class: 'ghost-btn', type: 'button', disabled: running ? null : 'disabled', onclick: stopPty }, '停止')),
+    el('div', { class: 'hint-line' }, `状态：${state.pty.status}${state.pty.error ? ` · ${state.pty.error}` : ''}`),
+    running ? input : null,
+    el('pre', {
+      id: 'pty-output',
+      class: 'snapshot-diff-col',
+      style: 'max-height:360px;overflow:auto;white-space:pre-wrap;background:rgba(0,0,0,.25);',
+    }, state.pty.text),
+  );
   return wrap;
 }
 

@@ -64,6 +64,26 @@ API（都需要 Web 访问令牌）：
 
 注意：Web 没有逐次弹窗通道，联网/写工作区由启动前勾选授权；交互式 CLI 仍逐次审批。当前不是 PTY，依赖 TTY 的完整终端交互仍有限制。
 
+## PTY 终端（external-console 用户插件）
+
+- 独立插件 `external-console`，依赖 `agent-router`，**非基础插件，可在插件页启停**。
+- 依赖 `node-pty`（已加入运行时依赖）；加载失败只让该插件失败，主程序继续。
+- Agent 页「外部 CLI 终端（PTY）」：每次启动弹确认；可选联网/写工作区；输出 ANSI 清洗后实时显示；可输入、停止。
+- API（均需 Web token）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/external/pty` | 最近 PTY 列表 |
+| POST | `/api/external/pty` | `{backend,prompt,allowNetwork,allowWrite,confirm:true,cols,rows}` |
+| GET | `/api/external/pty/:id` | 快照 |
+| GET | `/api/external/pty/:id/stream` | SSE `snapshot/data/status` |
+| POST | `/api/external/pty/:id/input` | `{data}` |
+| POST | `/api/external/pty/:id/resize` | `{cols,rows}` |
+| POST | `/api/external/pty/:id/stop` | 终止 |
+
+- Windows 优先；桌面构建会把 `node-pty`/`node-addon-api` 一并复制到 `resources/harness/node_modules`。
+- 当前输出做 ANSI 清洗，不是完整 xterm 仿真（无光标控制/颜色渲染）；完整终端 UI 留作后续。
+
 ## 安全
 
 - 外部 agent 的命令不逐条经过 harness 审批。

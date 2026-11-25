@@ -36,6 +36,14 @@
       "entry": "src/plugins/agent-router/index.ts"
     },
     {
+      "id": "external-console",
+      "title": "外部 CLI 终端（PTY）",
+      "description": "在应用内以伪终端运行 Codex/Claude 等 CLI；用户插件，可停用",
+      "entry": "src/plugins/external-console/index.ts",
+      "requires": ["agent-router"],
+      "enabled": true
+    },
+    {
       "id": "mode-ptc",
       "title": "PTC 批量工具模式",
       "description": "一段 JS 程序里批量调用 tools.*",

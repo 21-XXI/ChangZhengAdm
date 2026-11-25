@@ -3,7 +3,7 @@
 ## 环境
 
 - Node ≥ 24（原生 TypeScript 类型擦除）
-- 无 npm 运行依赖
+- 运行时依赖仅 `node-pty`（PTY 终端插件用；无原生 PTY 需求时可禁用 external-console）
 - 测试使用 Node 内置 test runner
 
 ## 测试
@@ -13,7 +13,7 @@ $node = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependenci
 & $node --test --test-isolation=none test/*.test.ts
 ```
 
-当前：**329 个测试全绿**。
+当前：**331 个测试全绿**。
 
 ## 本地运行
 
@@ -35,6 +35,8 @@ dist\ChangZheng ADM\ChangZheng ADM.exe
 ```
 
 完整安装包需要 `pnpm install`（desktop 的 @electron/fuses）、.NET Framework csc、7-Zip。
+
+`node-pty` 是原生依赖：开发机需要 `npm install` 生成/下载 prebuild；桌面构建会把 `node_modules/node-pty` 与 `node-addon-api` 复制到 `resources/harness/node_modules`。Windows 10+ 走 ConPTY。
 
 ## 提交前检查
 

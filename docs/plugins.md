@@ -16,6 +16,7 @@
 | `mcp` | MCP 客户端/注册/匹配/推荐 |
 | `web` | HTTP/SSE、UI、插件页、Agent 页 |
 | `agent-router` | Codex / DSH / 自定义 CLI agent |
+| `external-console` | 外部 CLI PTY 终端（用户插件，可启停；依赖 node-pty） |
 | `mode-ptc` | PTC 模式 |
 | `mode-long-horizon` | 长程模式 |
 | `memory` | **原生**事件记忆库：Episode / Lesson / Capsule / 门控、自动候选、工具插件生成、灰度与自动回滚（[memory-rl.md](memory-rl.md)） |

@@ -164,6 +164,15 @@ async function main() {
   copyFileSync(join(repoRoot, 'agent-backends.example.json'), join(harnessOut, 'agent-backends.example.json'));
   copyFileSync(join(repoRoot, 'mcp.example.json'), join(harnessOut, 'mcp.example.json'));
   copyFileSync(join(repoRoot, 'package.json'), join(harnessOut, 'package.json'));
+  copyFileSync(join(repoRoot, 'providers.example.json'), join(harnessOut, 'providers.example.json'));
+  copyFileSync(join(repoRoot, 'pricing.example.json'), join(harnessOut, 'pricing.example.json'));
+  // node-pty 是唯一运行时原生依赖；必须随 harness 一起打包
+  for (const dependency of ['node-pty', 'node-addon-api']) {
+    const source = join(repoRoot, 'node_modules', dependency);
+    if (existsSync(source)) {
+      cpSync(source, join(harnessOut, 'node_modules', dependency), { recursive: true });
+    }
+  }
 
   log('[5/6] 准备品牌资源与桌面壳');
   const assetsOut = join(outDir, 'resources', 'assets');
