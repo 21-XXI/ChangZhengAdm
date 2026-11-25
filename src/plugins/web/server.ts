@@ -17,6 +17,8 @@ import { createApprovalHooks } from '../../kernel/approvals.ts';
 import { AllowlistStore, deriveAllowMatch } from '../../kernel/allowlist.ts';
 import { SnapshotStore } from '../../kernel/snapshots.ts';
 import type { IndexStore } from '../../kernel/indexdb.ts';
+import type { Metrics } from '../../kernel/metrics.ts';
+import type { Logger } from '../../kernel/logging.ts';
 import { isPermissionMode, isReasoningEffort, readSessionSettings } from '../../kernel/settings.ts';
 import type { SessionSettings } from '../../kernel/settings.ts';
 import type { AskUserAnswer, AskUserRequest } from '../core/ask/ask.ts';
@@ -119,6 +121,10 @@ export interface WebServerOptions {
   snapshotsPath?: string;
   /** 派生 SQLite 索引（可选；会话列表/搜索用） */
   index?: IndexStore;
+  /** 进程内指标 */
+  metrics?: Metrics;
+  /** 结构化日志 */
+  logger?: Logger;
 }
 
 interface Runtime {
@@ -502,6 +508,16 @@ export class WebServer {
         });
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/metrics') {
+        return send(res, 200, {
+          ok: true,
+          ...(this.options.metrics?.snapshot() ?? {
+            uptimeMs: Date.now() - this.startedAt,
+            counters: {},
+          }),
+        });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/health') {
         const running = [...this.runtimes.values()].filter((runtime) => runtime.runner.isRunning).length;
         return send(res, 200, {
@@ -589,6 +605,12 @@ export class WebServer {
       if (err instanceof HarnessError && (err.code === 'INVALID_JSON' || err.code === 'MODE_INVALID')) {
         return send(res, 400, { error: err.message });
       }
+      this.options.metrics?.inc('http.errors');
+      this.options.logger?.error('http.error', {
+        method: req.method,
+        path: url.pathname,
+        error: err instanceof Error ? err.message : String(err),
+      });
       send(res, 500, { error: err instanceof Error ? err.message : String(err) });
     }
   }
@@ -935,12 +957,14 @@ export class WebServer {
   }
 
   private createSession(mode: WorkMode, model?: string): Session {
-    return Session.create(this.options.store, {
+    const session = Session.create(this.options.store, {
       cwd: this.options.cwd,
       model: model ?? this.options.model,
       workspaceId: this.options.workspace?.id,
       mode,
     });
+    this.options.metrics?.inc('sessions.created');
+    return session;
   }
 
   /** 会话轨置顶/重命名：服务端落 `.harness/session-prefs.json` */
@@ -1056,6 +1080,32 @@ export class WebServer {
       broadcast('event', { type: event.type, seq: event.seq, data: event.data });
       if (event.type === 'turn/start') broadcast('status', { running: true });
       if (event.type === 'turn/end') broadcast('status', { running: false, reason: event.data.reason });
+      const metrics = this.options.metrics;
+      const logger = this.options.logger;
+      if (metrics) {
+        if (event.type === 'turn/start') metrics.inc('turns.started');
+        if (event.type === 'turn/end') {
+          metrics.inc('turns.ended');
+          if ((event.data.reason as { kind?: string } | undefined)?.kind === 'error') metrics.inc('turns.errors');
+        }
+        if (event.type === 'tool/call') metrics.inc('tools.called');
+        if (event.type === 'tool/result' && event.data.isError === true) metrics.inc('tools.errors');
+        if (event.type === 'assistant/message') {
+          const usage = event.data.usage as { inputTokens?: number; outputTokens?: number } | undefined;
+          metrics.inc('tokens.input', usage?.inputTokens ?? 0);
+          metrics.inc('tokens.output', usage?.outputTokens ?? 0);
+        }
+      }
+      if (logger) {
+        const traceId = `${session.id}:${String(event.data.turn ?? event.data.callId ?? '')}`;
+        if (event.type === 'turn/start') logger.info('turn.start', { traceId, sessionId: session.id, turn: event.data.turn });
+        if (event.type === 'turn/end') {
+          logger.info('turn.end', { traceId, sessionId: session.id, turn: event.data.turn, reason: event.data.reason });
+        }
+        if (event.type === 'tool/call') {
+          logger.debug('tool.call', { traceId, sessionId: session.id, callId: event.data.callId, tool: event.data.name });
+        }
+      }
       // 插件总线：记忆等插件只读消费，不新增 session event type
       this.options.pluginEvents?.('session:event', {
         sessionId: session.id,

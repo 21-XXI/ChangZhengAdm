@@ -7,6 +7,7 @@ import { MockAdapter } from '../src/plugins/core/llm/mock.ts';
 import { Agent } from '../src/kernel/agent.ts';
 import type { LlmRequest, StreamChunk } from '../src/kernel/events.ts';
 import { Session } from '../src/kernel/session.ts';
+import { Metrics } from '../src/kernel/metrics.ts';
 import { SessionStore } from '../src/kernel/store.ts';
 import { defineTool, ToolRegistry } from '../src/kernel/tools/registry.ts';
 import { AgentStore } from '../src/plugins/core/agents/store.ts';
@@ -72,6 +73,7 @@ function startServer(
     maxBodyBytes?: number;
     approvalsPath?: string;
     agents?: AgentStore;
+    metrics?: Metrics;
   } = {},
 ) {
   const store = new SessionStore(mkdtempSync(join(root, 'srv-')));
@@ -110,6 +112,7 @@ function startServer(
     pluginRoutes: options.pluginRoutes,
     maxBodyBytes: options.maxBodyBytes,
     approvalsPath: options.approvalsPath,
+    metrics: options.metrics,
     agents: options.agents,
     runtimeFactory: (session, ui) =>
       new Agent({
@@ -793,6 +796,23 @@ test('health：返回 ok / uptime / 会话数', async () => {
     assert.ok(body.uptimeMs >= 0);
     assert.equal(body.sessions, 0);
     assert.equal(body.running, 0);
+  } finally {
+    await server.close();
+  }
+});
+
+test('metrics：会话创建计数与快照路由', async () => {
+  const metrics = new Metrics();
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], { metrics });
+  const { url } = await server.listen();
+  try {
+    await fetch(`${url}/api/sessions`, { method: 'POST' });
+    const response = await fetch(`${url}/api/metrics`);
+    assert.equal(response.status, 200);
+    const snapshot = (await response.json()) as { ok: boolean; uptimeMs: number; counters: Record<string, number> };
+    assert.equal(snapshot.ok, true);
+    assert.ok(snapshot.uptimeMs >= 0);
+    assert.equal(snapshot.counters['sessions.created'], 1);
   } finally {
     await server.close();
   }

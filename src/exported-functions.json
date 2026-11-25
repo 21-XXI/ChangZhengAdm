@@ -30,9 +30,13 @@
     "nowIso"
   ],
   "kernel/indexdb.ts": [],
+  "kernel/logging.ts": [
+    "createLogger"
+  ],
   "kernel/loop.ts": [
     "runTurn"
   ],
+  "kernel/metrics.ts": [],
   "kernel/mode-resolve.ts": [
     "mergeRuntimeModes",
     "runtimeModeView"

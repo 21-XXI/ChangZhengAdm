@@ -14,6 +14,8 @@ import type { ApprovalHandler } from '../kernel/approvals.ts';
 import { createApprovalHooks } from '../kernel/approvals.ts';
 import { AllowlistStore, deriveAllowMatch } from '../kernel/allowlist.ts';
 import { IndexStore } from '../kernel/indexdb.ts';
+import { createLogger } from '../kernel/logging.ts';
+import { Metrics } from '../kernel/metrics.ts';
 import { createPermissionHooks } from '../kernel/permissions.ts';
 import { readSessionSettings } from '../kernel/settings.ts';
 import type { SessionSettings } from '../kernel/settings.ts';
@@ -363,10 +365,16 @@ async function main(): Promise<void> {
       };
     }
   }
+  const logger = createLogger({ file: join(options.cwd, '.harness', 'logs', 'harness.jsonl') });
+  const metrics = new Metrics();
+
   const pluginHost = new PluginHost({
     plugins: pluginEntries,
     continueOnError: true,
-    logger: (message) => console.log(message),
+    logger: (message) => {
+      logger.info('plugin.log', { message });
+      console.log(message);
+    },
   });
   await pluginHost.load();
   /** 插件总线：会话/运行/审批事件只读转发，插件不得新增 session event type */
@@ -568,6 +576,13 @@ async function main(): Promise<void> {
     );
   }
   if (unsafeSandbox) console.log(`沙箱警告：${sandboxWarning}；shell 逐次确认（审批白名单不生效）`);
+  logger.info('startup', {
+    cwd: options.cwd,
+    mode: options.mode,
+    model: options.model,
+    sandbox: options.sandboxMode,
+    backend: sandboxStatus.backend,
+  });
 
   // MCP：默认读 <cwd>/.harness/mcp.json。配置坏了只警告，绝不阻塞启动。
   let disposeMcp: () => void = () => {};
@@ -1063,6 +1078,8 @@ async function main(): Promise<void> {
       workspace,
       store,
       index,
+      metrics,
+      logger,
       model: options.model,
       defaultMode: options.mode,
       modeRuntime,
@@ -1125,6 +1142,7 @@ async function main(): Promise<void> {
 
     const { url } = await server.listen();
     console.log(`Web UI: ${url}`);
+    logger.info('web.listen', { url });
     console.log('按 Ctrl+C 退出（只监听 127.0.0.1）');
     process.on('SIGINT', () => {
       void server.close().then(() => process.exit(0));
