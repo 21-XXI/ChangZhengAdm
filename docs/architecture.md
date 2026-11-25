@@ -23,6 +23,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `mode-resolve.ts` | 内建模式 + 插件注册模式的合并视图（label/prompt/addsTools） |
 | `workspace.ts` / `scope.ts` / `path.ts` | DSH 式工作区与读写边界 |
 | `approvals.ts` / `permissions.ts` / `settings.ts` | 审批、权限、会话设置 |
+| `redact.ts` / `snapshots.ts` | 落盘脱敏、写前快照与回滚 |
 | `compact.ts` / `tokens.ts` | 上下文压力与压缩 |
 | `plugin/` | manifest、context、host、loader |
 
@@ -84,6 +85,8 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `.harness/agent-backends.json` | 外部 agent 命令 |
 | `.harness/plugins.json` | 用户插件 |
 | `.harness/session-prefs.json` | 置顶/重命名 |
+| `.harness/approvals.json` | 审批白名单 |
+| `.harness/snapshots/` | 写前文件快照（回滚用） |
 | `.harness/instructions.md` | 项目约定（可选；根 `AGENTS.md` 也读） |
 | `.harness/runs/` | 运行账本 |
 | `.harness/tasks/` | 任务图 |

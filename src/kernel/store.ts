@@ -27,6 +27,7 @@ import {
 import { join } from 'node:path';
 import type { SessionEvent, SessionMeta } from './events.ts';
 import { HarnessError } from './ids.ts';
+import { redactDeep } from './redact.ts';
 
 interface HeaderLine extends SessionMeta {
   kind: 'header';
@@ -63,7 +64,8 @@ export class SessionStore {
   append(sessionId: string, events: SessionEvent[], opts: { fsync?: boolean } = {}): void {
     if (events.length === 0) return;
     const path = this.filePath(sessionId);
-    const payload = events.map((e) => JSON.stringify(e)).join('\n') + '\n';
+    // 落盘副本脱敏；内存中的事件保持原样（UI 仍能看到刚发生的事）
+    const payload = events.map((e) => JSON.stringify(redactDeep(e))).join('\n') + '\n';
     const fd = openSync(path, 'a');
     try {
       writeSync(fd, payload);

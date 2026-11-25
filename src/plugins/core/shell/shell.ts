@@ -29,6 +29,12 @@ export interface SandboxLike {
 export interface ShellToolOptions {
   sandbox?: SandboxLike;
   policy?: SandboxPolicy;
+  /** 测试 seam：默认走子进程；测试可注入假执行器 */
+  exec?: ShellExec;
+}
+
+export interface ShellExec {
+  (argv: string[], opts: { cwd: string; signal: AbortSignal; timeoutMs: number }): Promise<ExecOutcome>;
 }
 
 interface Candidate {
@@ -55,7 +61,7 @@ export function candidateArgvs(command: string, world: SandboxWorld): Candidate[
   return [{ argv: ['bash', '-lc', command], label: 'bash' }];
 }
 
-interface ExecOutcome {
+export interface ExecOutcome {
   code: number | null;
   stdout: string;
   stderr: string;
@@ -128,6 +134,7 @@ function execArgv(argv: string[], opts: { cwd: string; signal: AbortSignal; time
 }
 
 export function createShellTool(options: ShellToolOptions = {}): ToolDef<{ command: string; timeout_ms?: number; cwd?: string }> {
+  const exec = options.exec ?? execArgv;
   return defineTool<{ command: string; timeout_ms?: number; cwd?: string }>({
     name: 'shell',
     description:
@@ -169,12 +176,26 @@ export function createShellTool(options: ShellToolOptions = {}): ToolDef<{ comma
       for (const candidate of candidateArgvs(args.command, world)) {
         let argv = candidate.argv;
         if (options.sandbox) {
-          const confined = await options.sandbox.confine({ argv: candidate.argv, cwd, policy });
-          argv = confined.argv;
-          sandboxInfo = { backend: confined.backend, enforcement: confined.enforcement, notes: confined.notes };
+          try {
+            const confined = await options.sandbox.confine({ argv: candidate.argv, cwd, policy });
+            argv = confined.argv;
+            sandboxInfo = { backend: confined.backend, enforcement: confined.enforcement, notes: confined.notes };
+          } catch (err) {
+            // 无可用后端：workspace-write 经逐次审批后允许裸跑；read-only 仍拒绝（无法保证不写）
+            if (err instanceof HarnessError && err.code === 'SANDBOX_UNAVAILABLE' && policy.mode !== 'read-only') {
+              sandboxInfo = {
+                backend: 'none',
+                enforcement: 'none',
+                notes: '没有可用的沙箱后端：经用户逐次批准后裸跑',
+              };
+              argv = candidate.argv;
+            } else {
+              throw err;
+            }
+          }
         }
         try {
-          outcome = await execArgv(argv, { cwd, signal: ctx.signal, timeoutMs });
+          outcome = await exec(argv, { cwd, signal: ctx.signal, timeoutMs });
           break;
         } catch (err) {
           lastError = err;
@@ -225,7 +246,7 @@ export function createShellTool(options: ShellToolOptions = {}): ToolDef<{ comma
       if (v.stderr.trim()) parts.push(`stderr:\n${v.stderr.trimEnd()}`);
       if (v.truncated && v.spillPath) parts.push(`（输出已截断，全文见 ${v.spillPath}）`);
       const sandbox = v.sandbox;
-      if (sandbox.backend !== 'none') {
+      if (sandbox.backend !== 'none' || sandbox.notes) {
         const flag = sandbox.enforcement === 'full' ? 'full' : sandbox.enforcement === 'partial' ? 'partial（限制不完整）' : 'none（无隔离）';
         parts.push(`（沙箱：${sandbox.backend} · ${sandbox.mode} · enforcement=${flag}${sandbox.notes ? ` · ${sandbox.notes}` : ''}）`);
       }

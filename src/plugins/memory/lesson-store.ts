@@ -18,6 +18,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { HarnessError } from '../../kernel/ids.ts';
+import { redactDeep } from '../../kernel/redact.ts';
 import type { Lesson, LessonKind, LessonSeed } from './types.ts';
 
 export const LESSON_GENESIS = 'sha256:genesis';
@@ -101,8 +102,10 @@ export class LessonStore {
           deleted: false,
           prevHash: this.lastHash,
         };
-    record.hash = hashOf(record);
-    this.write(record as unknown as Lesson);
+    const disk = redactDeep(record);
+    record.hash = hashOf(disk);
+    disk.hash = record.hash;
+    this.write(record as unknown as Lesson, disk as unknown as Lesson);
     return record as unknown as Lesson;
   }
 
@@ -116,8 +119,10 @@ export class LessonStore {
       ts: this.now().toISOString(),
       prevHash: this.lastHash,
     };
-    record.hash = hashOf(record);
-    this.write(record as unknown as Lesson);
+    const disk = redactDeep(record);
+    record.hash = hashOf(disk);
+    disk.hash = record.hash;
+    this.write(record as unknown as Lesson, disk as unknown as Lesson);
     return record as unknown as Lesson;
   }
 
@@ -168,10 +173,10 @@ export class LessonStore {
     return undefined;
   }
 
-  private write(record: Lesson): void {
+  private write(record: Lesson, disk: Lesson = record): void {
     mkdirSync(this.root, { recursive: true });
     if (this.fd === null) this.fd = openSync(this.file, 'a');
-    const line = `${JSON.stringify(record)}\n`;
+    const line = `${JSON.stringify(disk)}\n`;
     writeSync(this.fd, line);
     if (this.fsync) fsyncSync(this.fd);
     this.latest.set(record.lessonId, record);

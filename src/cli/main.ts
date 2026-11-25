@@ -5,7 +5,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve, dirname, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import type { Interface as ReadlineInterface } from 'node:readline';
@@ -477,7 +477,24 @@ async function main(): Promise<void> {
   // 沙箱：先探测后端。挑不到不等于"裸跑"，而是"shell 会被拒绝"。
   const sandbox = sandboxCreate();
   const sandboxStatus = await sandbox.status();
-  const sandboxPolicy: SandboxPolicy = { mode: options.sandboxMode, workspaceRoot: options.cwd };
+  // 网络默认断网；HARNESS_SANDBOX_NETWORK=host 才共享宿主网络（会触发逐次审批）
+  const extraReadRoots = (process.env.HARNESS_SANDBOX_READ_ROOTS ?? '').split(delimiter).filter(Boolean);
+  const sandboxPolicy: SandboxPolicy = {
+    mode: options.sandboxMode,
+    workspaceRoot: options.cwd,
+    network: process.env.HARNESS_SANDBOX_NETWORK === 'host' ? 'host' : 'none',
+    ...(extraReadRoots.length > 0 ? { additionalReadRoots: extraReadRoots } : {}),
+  };
+  // 只有 read/write/network 都被隔离才算“安全”；否则 shell 逐次审批
+  const sandboxCaps = sandboxStatus.capabilities;
+  const unsafeSandbox = !(sandboxCaps.read && sandboxCaps.write && sandboxCaps.network);
+  const sandboxWarning = options.sandboxMode === 'danger-full-access'
+    ? 'danger-full-access：无隔离执行'
+    : sandboxStatus.backend
+      ? `沙箱隔离不完整（${sandboxStatus.backend}：read=${sandboxCaps.read} write=${sandboxCaps.write} net=${sandboxCaps.network}）`
+      : `没有可用的沙箱后端（${sandboxStatus.reason}）`;
+  const forceAskFor = (tool: string): string | null =>
+    tool === 'shell' && unsafeSandbox ? `${sandboxWarning}；批准后将在无完整隔离下执行` : null;
 
   // 工具集按 profile 组装；但策略补丁不在这里合并 —— 灰度要求按会话选策略，
   // 所以 agent 配置补丁在会话创建时（profileFor）应用，工具表也按会话重建。
@@ -530,6 +547,7 @@ async function main(): Promise<void> {
         '可安装 WSL，或用 --sandbox danger-full-access 显式放弃隔离',
     );
   }
+  if (unsafeSandbox) console.log(`沙箱警告：${sandboxWarning}；shell 逐次确认（审批白名单不生效）`);
 
   // MCP：默认读 <cwd>/.harness/mcp.json。配置坏了只警告，绝不阻塞启动。
   let disposeMcp: () => void = () => {};
@@ -637,6 +655,7 @@ async function main(): Promise<void> {
   const hooks = createApprovalHooks({
     policy: options.denyExec ? 'deny' : 'ask',
     allowlist: approvalsStore,
+    forceAskFor,
     handler: rl
       ? createRlApproval(approvalState, rl, (request) => {
           const match = deriveAllowMatch(request.tool, request.args);
@@ -1020,6 +1039,7 @@ async function main(): Promise<void> {
       pluginRoutes: () => pluginHost.state.routes,
       agentBackends: () => agentRouter?.list(options.cwd) ?? [],
       approvalPolicy: options.denyExec ? 'deny' : 'ask',
+      forceAskFor,
       port: options.port,
       runStore,
       mcpTools: () => mcpInfos,

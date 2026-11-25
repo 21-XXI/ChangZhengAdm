@@ -32,6 +32,11 @@ export interface ApprovalOptions {
   onDecision?: (request: ApprovalRequest, outcome: ApprovalOutcome) => void;
   /** 用户显式加入白名单的规则：命中就直接放行，不弹审批 */
   allowlist?: AllowlistLike;
+  /**
+   * 强制逐次审批（例如沙箱隔离不完整时的 shell）：返回警告文本即跳过白名单。
+   * 返回 null 表示按常规流程。
+   */
+  forceAskFor?: (tool: string) => string | null;
 }
 
 /** 从工具参数里挑一句给人看的话，别把整坨 JSON 拍到用户脸上。 */
@@ -60,13 +65,16 @@ export function createApprovalHooks(options: ApprovalOptions = {}): ToolHooks {
         return { kind: 'deny', reason: '当前策略禁止执行需要批准的操作（--deny-exec）' };
       }
 
+      // 隔离不完整（或没有沙箱）时，shell 每次都要问：白名单不得绕过
+      const forced = options.forceAskFor?.(tool.name) ?? null;
+
       // 白名单只跳过审批，不放宽 scope / 沙箱
-      if (options.allowlist?.match(tool.name, args)) return { kind: 'allow' };
+      if (!forced && options.allowlist?.match(tool.name, args)) return { kind: 'allow' };
 
       const request: ApprovalRequest = {
         callId: call.callId,
         tool: tool.name,
-        displayReason: describeCall(tool.name, args),
+        displayReason: forced ? `${forced} · ${describeCall(tool.name, args)}` : describeCall(tool.name, args),
         args,
       };
 

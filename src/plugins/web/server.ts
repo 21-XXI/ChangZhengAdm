@@ -15,6 +15,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ApprovalHandler, ApprovalOutcome, ApprovalPolicy, ApprovalRequest } from '../../kernel/approvals.ts';
 import { createApprovalHooks } from '../../kernel/approvals.ts';
 import { AllowlistStore, deriveAllowMatch } from '../../kernel/allowlist.ts';
+import { SnapshotStore } from '../../kernel/snapshots.ts';
 import { isPermissionMode, isReasoningEffort, readSessionSettings } from '../../kernel/settings.ts';
 import type { SessionSettings } from '../../kernel/settings.ts';
 import type { AskUserAnswer, AskUserRequest } from '../core/ask/ask.ts';
@@ -111,6 +112,10 @@ export interface WebServerOptions {
   maxBodyBytes?: number;
   /** 审批白名单文件（默认 <cwd>/.harness/approvals.json） */
   approvalsPath?: string;
+  /** 隔离不完整时强制逐次审批（shell）；返回警告文本 */
+  forceAskFor?: (tool: string) => string | null;
+  /** 快照根目录（默认 <cwd>/.harness/snapshots） */
+  snapshotsPath?: string;
 }
 
 interface Runtime {
@@ -219,6 +224,7 @@ export class WebServer {
   private approvalTimeoutMs: number;
   private maxBodyBytes: number;
   private allowlist: AllowlistStore;
+  private snapshots: SnapshotStore;
 
   constructor(options: WebServerOptions) {
     this.options = options;
@@ -226,6 +232,7 @@ export class WebServer {
     this.approvalTimeoutMs = options.approvalTimeoutMs ?? 120_000;
     this.maxBodyBytes = options.maxBodyBytes ?? 8 * 1024 * 1024;
     this.allowlist = new AllowlistStore(options.approvalsPath ?? join(options.cwd, '.harness', 'approvals.json'));
+    this.snapshots = new SnapshotStore({ workspace: options.cwd, root: options.snapshotsPath });
     this.appHtml = readFileSync(join(import.meta.dirname, 'app.html'), 'utf8');
     this.appJs = readFileSync(join(import.meta.dirname, 'app.js'), 'utf8');
     this.uiCss = readFileSync(join(import.meta.dirname, 'ui.css'), 'utf8');
@@ -399,7 +406,32 @@ export class WebServer {
       if (req.method === 'GET' && url.pathname === '/api/approvals') {
         return send(res, 200, { rules: this.allowlist.list() });
       }
-      if (req.method === 'POST' && url.pathname === '/api/approvals') {
+      if (req.method === 'GET' && url.pathname === '/api/snapshots') {
+        const sessionId = url.searchParams.get('session') ?? '';
+        if (!sessionId) return send(res, 400, { error: '需要 session 参数' });
+        return send(res, 200, { snapshots: this.snapshots.list(sessionId) });
+      }
+      if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'snapshots' && parts[2]) {
+        try {
+          const record = this.snapshots.get(parts[2]);
+          if (!record) return send(res, 404, { error: '没有这个快照' });
+          return send(res, 200, {
+            snapshot: record,
+            before: this.snapshots.before(parts[2]),
+            current: this.snapshots.current(parts[2]),
+          });
+        } catch (error) {
+          return send(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'snapshots' && parts[2] && parts[3] === 'restore') {
+        try {
+          const result = this.snapshots.restore(parts[2]);
+          return send(res, 200, { ok: true, snapshot: result.record, path: result.path });
+        } catch (error) {
+          return send(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      }      if (req.method === 'POST' && url.pathname === '/api/approvals') {
         const body = await readJson(req, this.maxBodyBytes);
         try {
           const rule = this.allowlist.add({
@@ -966,6 +998,7 @@ export class WebServer {
         policy: this.approvalPolicy,
         handler,
         allowlist: this.allowlist,
+        forceAskFor: this.options.forceAskFor,
         // 审批结果也是学习信号：记忆插件用它统计违规
         onDecision: (request, outcome) => {
           this.options.pluginEvents?.('approval:decision', {

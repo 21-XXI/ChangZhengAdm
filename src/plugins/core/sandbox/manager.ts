@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs';
 import { delimiter, join, isAbsolute } from 'node:path';
 import { HarnessError } from '../../../kernel/ids.ts';
-import type { ConfineRequest, ConfineResult, SandboxBackend, SandboxEnvironment, SandboxWorld } from './types.ts';
+import type { ConfineRequest, ConfineResult, SandboxBackend, SandboxCapabilities, SandboxEnvironment, SandboxWorld } from './types.ts';
 import { passthroughBackend, bwrapBackend, seatbeltBackend, wslBackend } from './backends.ts';
 
 /** 只用文件系统探测，不 spawn —— 这样在禁止子进程的环境里也能判断"有没有装" */
@@ -35,7 +35,10 @@ export interface SandboxStatus {
   backend: string | null;
   world: SandboxWorld;
   reason: string;
+  capabilities: SandboxCapabilities;
 }
+
+const NO_CAPABILITIES: SandboxCapabilities = { read: false, write: false, network: false };
 
 export class SandboxManager {
   private env: SandboxEnvironment;
@@ -57,12 +60,22 @@ export class SandboxManager {
       }
       const availability = await backend.available(this.env);
       if (availability.available) {
-        this.cached = { backend: backend.name, world: backend.world, reason: '' };
+        this.cached = {
+          backend: backend.name,
+          world: backend.world,
+          reason: '',
+          capabilities: backend.capabilities ?? NO_CAPABILITIES,
+        };
         return this.cached;
       }
       reasons.push(`${backend.name}: ${availability.reason ?? '不可用'}`);
     }
-    this.cached = { backend: null, world: 'host', reason: reasons.join('；') || '没有候选后端' };
+    this.cached = {
+      backend: null,
+      world: 'host',
+      reason: reasons.join('；') || '没有候选后端',
+      capabilities: NO_CAPABILITIES,
+    };
     return this.cached;
   }
 

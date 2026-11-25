@@ -10,6 +10,9 @@ import { modeAllowsWrite } from './types.ts';
 
 /* ------------------------------- bubblewrap ------------------------------ */
 
+/** shell 需要的系统只读目录；/home、/root 等含用户密钥的路径刻意不挂 */
+const SYSTEM_READ_ROOTS = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc', '/opt'];
+
 export function buildBwrapArgv(request: ConfineRequest): string[] {
   const { policy, cwd } = request;
   const root = policy.workspaceRoot;
@@ -20,15 +23,14 @@ export function buildBwrapArgv(request: ConfineRequest): string[] {
     '--unshare-ipc',
     '--unshare-uts',
     '--new-session',
-    '--proc',
-    '/proc',
-    '--dev',
-    '/dev',
-    // 先把整个根只读挂上，再把可写目录 bind 覆盖回去
-    '--ro-bind',
-    '/',
-    '/',
   ];
+  // 默认断网；只有显式 network: 'host' 才共享宿主网络
+  if (policy.network !== 'host') argv.push('--unshare-net');
+  argv.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp');
+
+  // 只挂系统目录与工作区：用户主目录（~/.ssh、浏览器数据）不进沙箱
+  const readRoots = [...new Set([...SYSTEM_READ_ROOTS, ...(policy.additionalReadRoots ?? [])])];
+  for (const dir of readRoots) argv.push('--ro-bind', dir, dir);
 
   if (modeAllowsWrite(policy.mode)) {
     argv.push('--bind', root, root);
@@ -45,6 +47,7 @@ export const bwrapBackend: SandboxBackend = {
   name: 'bwrap',
   world: 'linux',
   platform: 'linux',
+  capabilities: { read: true, write: true, network: true },
   async available(env) {
     const ok = await env.commandExists('bwrap');
     return ok ? { available: true } : { available: false, reason: '未安装 bubblewrap' };
@@ -55,8 +58,8 @@ export const bwrapBackend: SandboxBackend = {
       enforcement: 'full',
       backend: 'bwrap',
       notes: modeAllowsWrite(request.policy.mode)
-        ? '除工作区外的文件系统只读'
-        : '整个文件系统只读',
+        ? '只挂系统目录与工作区；默认断网'
+        : '只挂系统目录与工作区（只读）',
     };
   },
 };
@@ -66,6 +69,8 @@ export const bwrapBackend: SandboxBackend = {
 export function buildSeatbeltProfile(policy: ConfineRequest['policy']): string {
   const lines = ['(version 1)', '(deny default)', '(allow process*)', '(allow sysctl-read)', '(allow file-read*)'];
   lines.push('(deny file-write*)');
+  // 网络默认被 deny default 挡住，这里写一条显式规则方便审计
+  lines.push('(deny network*)');
   if (modeAllowsWrite(policy.mode)) {
     lines.push(`(allow file-write* (subpath "${policy.workspaceRoot}"))`);
     for (const extra of policy.additionalWritableRoots ?? []) {
@@ -83,6 +88,7 @@ export const seatbeltBackend: SandboxBackend = {
   name: 'seatbelt',
   world: 'host',
   platform: 'darwin',
+  capabilities: { read: false, write: true, network: true },
   async available(env) {
     const ok = await env.commandExists('sandbox-exec');
     return ok ? { available: true } : { available: false, reason: 'sandbox-exec 不可用' };
@@ -92,7 +98,7 @@ export const seatbeltBackend: SandboxBackend = {
       argv: buildSeatbeltArgv(request),
       enforcement: 'partial',
       backend: 'seatbelt',
-      notes: 'sandbox-exec 已被 Apple 标记为弃用，且不约束网络访问',
+      notes: 'sandbox-exec 已被 Apple 标记为弃用；只约束写入与网络，不限制读取',
     };
   },
 };
@@ -118,6 +124,7 @@ export const wslBackend: SandboxBackend = {
   name: 'wsl',
   world: 'linux',
   platform: 'win32',
+  capabilities: { read: false, write: false, network: false },
   async available(env) {
     const ok = await env.commandExists('wsl.exe');
     return ok ? { available: true } : { available: false, reason: '未安装 WSL（wsl.exe 不存在）' };
@@ -144,6 +151,7 @@ export const passthroughBackend: SandboxBackend = {
   world: 'host',
   // 伪平台：manager 只在 danger-full-access 时显式选用
   platform: 'win32',
+  capabilities: { read: false, write: false, network: false },
   async available() {
     return { available: true, reason: '无隔离' };
   },

@@ -9,15 +9,31 @@
 
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
 
+/** none = 断网；host = 与宿主机共享网络（会强制逐次审批） */
+export type SandboxNetwork = 'none' | 'host';
+
 export interface SandboxPolicy {
   mode: SandboxMode;
   /** 可写根。read-only 下忽略 */
   workspaceRoot: string;
   additionalWritableRoots?: string[];
+  /** 额外只读根（系统目录之外的依赖） */
+  additionalReadRoots?: string[];
+  /** 默认断网；host 只用于显式放弃网络隔离 */
+  network?: SandboxNetwork;
 }
 
 /** full = 文件读写都被约束；partial = 只约束了部分（例如只挡写）；none = 没有隔离 */
 export type Enforcement = 'full' | 'partial' | 'none';
+
+export interface SandboxCapabilities {
+  /** shell 是否被限制在“只读工作区+系统目录”内 */
+  read: boolean;
+  /** 写入是否被限制在工作区 */
+  write: boolean;
+  /** 网络是否被隔离（断网） */
+  network: boolean;
+}
 
 export interface ConfineRequest {
   /** 待执行的完整 argv（含解释器那一段） */
@@ -41,6 +57,8 @@ export interface SandboxBackend {
   name: string;
   world: SandboxWorld;
   platform: NodeJS.Platform;
+  /** 后端能提供的隔离能力（静态事实，不随 mode 变） */
+  capabilities: SandboxCapabilities;
   available(env: SandboxEnvironment): Promise<{ available: boolean; reason?: string }>;
   confine(request: ConfineRequest): ConfineResult;
 }

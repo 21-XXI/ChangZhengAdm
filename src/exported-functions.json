@@ -71,6 +71,10 @@
     "buildSections",
     "buildSystemPrompt"
   ],
+  "kernel/redact.ts": [
+    "redactDeep",
+    "redactSecrets"
+  ],
   "kernel/repair.ts": [
     "repairSession"
   ],
@@ -86,6 +90,7 @@
     "isReasoningEffort",
     "readSessionSettings"
   ],
+  "kernel/snapshots.ts": [],
   "kernel/store.ts": [],
   "kernel/tokens.ts": [
     "estimateConversation",

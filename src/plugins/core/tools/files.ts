@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, relative } from 'node:path';
 import { HarnessError } from '../../../kernel/ids.ts';
+import { SnapshotStore } from '../../../kernel/snapshots.ts';
 import { resolveInsideWorkspace } from '../../../kernel/path.ts';
 import type { FsScope } from '../../../kernel/scope.ts';
 import { assertScope, UNRESTRICTED_SCOPE } from '../../../kernel/scope.ts';
@@ -113,6 +114,12 @@ export function createFileTools(options: FileToolOptions = {}): {
       if (existed && statSync(target).isDirectory()) {
         throw new HarnessError('IS_DIRECTORY', `${args.path} 是目录`);
       }
+      // 写前快照：改坏了能回滚；快照失败则拒绝写
+      new SnapshotStore({ workspace: ctx.cwd }).capture(
+        ctx.sessionId,
+        target,
+        existed ? readFileSync(target, 'utf8') : null,
+      );
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, args.content, 'utf8');
       return { path: args.path, bytes: Buffer.byteLength(args.content, 'utf8'), created: !existed };
@@ -161,6 +168,7 @@ export function createFileTools(options: FileToolOptions = {}): {
       const updated = args.replace_all
         ? original.split(args.old_string).join(args.new_string)
         : original.replace(args.old_string, args.new_string);
+      new SnapshotStore({ workspace: ctx.cwd }).capture(ctx.sessionId, target, original);
       writeFileSync(target, updated, 'utf8');
 
       return { path: args.path, replacements: args.replace_all ? count : 1 };
@@ -220,7 +228,11 @@ export function createFileTools(options: FileToolOptions = {}): {
         planned.set(target, entry);
       }
 
-      // 全部校验通过后才落盘
+      // 全部校验通过后才落盘；落盘前统一快照
+      const snapshots = new SnapshotStore({ workspace: ctx.cwd });
+      for (const target of planned.keys()) {
+        snapshots.capture(ctx.sessionId, target, readFileSync(target, 'utf8'));
+      }
       for (const [target, entry] of planned) writeFileSync(target, entry.content, 'utf8');
       return {
         files: [...planned.values()].map((entry) => entry.label),

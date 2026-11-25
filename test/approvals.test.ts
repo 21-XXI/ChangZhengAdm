@@ -154,6 +154,41 @@ test('白名单：前缀命中直接放行；未命中仍问；--deny-exec 压�
   assert.match(denied.content, /TOOL_DENIED/);
 });
 
+test('强制逐次审批：隔离不完整时白名单不得跳过 shell', async () => {
+  const store = tempAllowlist();
+  store.add({ tool: 'shell', match: 'echo hi' });
+  let asked = 0;
+  const hooks = createApprovalHooks({
+    allowlist: store,
+    forceAskFor: (tool) => (tool === 'shell' ? '沙箱隔离不完整' : null),
+    handler: async (request) => {
+      asked += 1;
+      assert.match(request.displayReason, /沙箱隔离不完整/);
+      return 'rejected';
+    },
+  });
+  const result = await runTool(shellTool, call('shell', { command: 'echo hi' }), context(), hooks);
+  assert.equal(result.isError, true);
+  assert.equal(asked, 1, '即使命中白名单也必须逐次询问');
+});
+
+test('强制逐次审批：其他工具不受影响', async () => {
+  const store = tempAllowlist();
+  store.add({ tool: 'shell', match: 'echo hi' });
+  let asked = 0;
+  const hooks = createApprovalHooks({
+    allowlist: store,
+    forceAskFor: (tool) => (tool === 'shell' ? '沙箱隔离不完整' : null),
+    handler: async () => {
+      asked += 1;
+      return 'allowed-once';
+    },
+  });
+  const result = await runTool(shellTool, call('shell', { command: 'echo hi' }), context(), hooks);
+  assert.equal(result.isError, false);
+  assert.equal(asked, 1);
+});
+
 test('白名单存储：去重、持久化、删除；路径规则精确匹配', () => {
   const store = tempAllowlist();
   const rule = store.add({ tool: 'shell', match: 'ls -la' });

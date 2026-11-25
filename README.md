@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **274 个测试全绿**
-- 源码约 **19,720 行**（TS 15,067 + 前端 4,653）
-- 测试约 **7,415 行**
+- **284 个测试全绿**
+- 源码约 **20,026 行**（TS 15,373 + 前端 4,653）
+- 测试约 **7,654 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -60,6 +60,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 | `.harness/plugins.json` | 用户插件与覆盖 |
 | `.harness/session-prefs.json` | 会话置顶 / 重命名 |
 | `.harness/approvals.json` | 审批白名单（总是允许的命令/路径） |
+| `.harness/snapshots/` | 写前文件快照（可回滚） |
 | `.harness/memory/settings.json` | 归档学习是否允许消耗模型 token（默认关闭） |
 | `.harness/instructions.md`（或根 `AGENTS.md`） | 项目约定，注入系统提示词的稳定段 |
 | `.harness/sessions/` | 会话 JSONL |
@@ -68,6 +69,11 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 `profiles.json`、`--profile`、角色配置已从代码里删除；旧命令行参数仍被忽略，旧模型名会自动迁移。
 
 本地安全边界：Web 服务只绑 `127.0.0.1`，并校验 `Host`（只接受 loopback，挡 DNS rebinding）与写请求的 `Origin`（挡跨站 CSRF），请求体默认上限 8 MiB。
+
+- **shell 沙箱**：Linux bwrap 只挂系统目录 + 工作区，默认断网；macOS Seatbelt 只约束写与网络；Windows WSL 只提供 Linux 语义，读/写/网络都不完整。隔离不完整时 shell **每次审批**（白名单不生效）；没有后端时 `workspace-write` 在用户逐次批准后裸跑，`read-only` 直接拒绝。
+- **插件全信任**：插件入口以完整 Node 权限运行（文件、网络、子进程），不受 scope / 审批 / 沙箱约束。只安装可信来源的插件。记忆生成的 tool-plugin 安装前需要人工批准，但运行期同样是全信任代码。
+- **落盘脱敏**：session JSONL、Episode、Lesson 写入前替换常见凭据（API key、Bearer、私钥、JWT 等）；内存与 UI 仍保留原文，导出/分享脱敏后续再补。
+- **写前快照**：`write` / `edit` / `apply_patch` 落盘前先写 `.harness/snapshots/<session>/`，可用 `GET /api/snapshots?session=…` 列出、`POST /api/snapshots/:id/restore` 回滚。
 
 ## UI
 

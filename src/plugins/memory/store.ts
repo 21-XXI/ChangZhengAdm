@@ -22,6 +22,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { HarnessError } from '../../kernel/ids.ts';
+import { redactDeep } from '../../kernel/redact.ts';
 import type {
   Episode,
   EpisodeFilter,
@@ -98,8 +99,9 @@ export class MemoryStore {
 
     const ts = seed.ts || this.now().toISOString();
     const body: Record<string, unknown> = { ...seed, ts, prevHash: this.loaded.lastHash };
-    const record: Episode = { ...(body as unknown as Episode), hash: hashOf(body) };
-
+    // 哈希与落盘都基于脱敏后的内容：链在重新加载时仍然可验证
+    const redactedBody = redactDeep(body);
+    const record: Episode = { ...(body as unknown as Episode), hash: hashOf(redactedBody) };
     const segment = `${ts.slice(0, 10)}.jsonl`;
     mkdirSync(this.episodesDir, { recursive: true });
     if (this.currentSegment !== segment) {
@@ -111,7 +113,7 @@ export class MemoryStore {
       this.appendFd = openSync(join(this.episodesDir, segment), 'a');
     }
 
-    const line = `${JSON.stringify(record)}\n`;
+    const line = `${JSON.stringify({ ...redactedBody, hash: record.hash })}\n`;
     writeSync(this.appendFd, line);
     if (this.fsync) fsyncSync(this.appendFd);
 
