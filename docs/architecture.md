@@ -25,6 +25,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `approvals.ts` / `permissions.ts` / `settings.ts` | 审批、权限、会话设置 |
 | `redact.ts` / `snapshots.ts` | 落盘脱敏、写前快照与回滚 |
 | `indexdb.ts` | SQLite 派生索引（会话/Episode/Lesson 检索，可重建） |
+| `pricing.ts` | 模型定价与成本折算（无价格时返回 null） |
 | `compact.ts` / `tokens.ts` | 上下文压力与压缩 |
 | `plugin/` | manifest、context、host、loader |
 
@@ -49,10 +50,13 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
     "scope": { "read": ["**"], "write": ["**"] },
     "sandbox": "workspace-write",
     "context": { "window": 64000 },
-    "compaction": { "enabled": true, "thresholdRatio": 0.75, "retainRatio": 0.16 }
+    "compaction": { "enabled": true, "thresholdRatio": 0.75, "retainRatio": 0.16 },
+    "budget": { "maxSteps": 40, "maxTokens": 200000, "maxCostUsd": 1.5 }
   }
 }
 ```
+- `budget.maxTokens` / `maxCostUsd` 是会话累计闸门；超过后当前 turn 以 `error` 结束（消息含“预算超限”）。
+- 成本需要 `.harness/pricing.json` 或 `HARNESS_PRICE_*`；没有价格时只算 token，不假装成本为 0。
 
 - `backend`: `llm` / `codex` / `dsh` / 自定义 CLI
 - `externalApproved`: 允许外部 agent 写工作区
@@ -89,6 +93,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `.harness/approvals.json` | 审批白名单 |
 | `.harness/snapshots/` | 写前文件快照（回滚用） |
 | `.harness/index.sqlite` | 派生索引（JSONL 仍是真相，可重建） |
+| `.harness/pricing.json` | 模型定价（成本与预算） |
 | `.harness/instructions.md` | 项目约定（可选；根 `AGENTS.md` 也读） |
 | `.harness/runs/` | 运行账本 |
 | `.harness/tasks/` | 任务图 |

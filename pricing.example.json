@@ -1,0 +1,7 @@
+{
+  "$schema": "放置位置：<项目>/.harness/pricing.json；人民币/美元均可，只用数字，单位是每百万 token",
+  "default": { "inputPerMillion": 0, "outputPerMillion": 0 },
+  "models": {
+    "example-model": { "inputPerMillion": 0.5, "outputPerMillion": 2 }
+  }
+}

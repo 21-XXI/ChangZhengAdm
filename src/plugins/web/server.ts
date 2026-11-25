@@ -228,6 +228,7 @@ export class WebServer {
   private maxBodyBytes: number;
   private allowlist: AllowlistStore;
   private snapshots: SnapshotStore;
+  private startedAt = Date.now();
 
   constructor(options: WebServerOptions) {
     this.options = options;
@@ -276,6 +277,12 @@ export class WebServer {
 
   async close(): Promise<void> {
     for (const runtime of this.runtimes.values()) {
+      // 先中断运行中的 turn，再关 SSE 客户端，避免关服务后还在后台烧 token
+      try {
+        runtime.runner.abort('shutdown');
+      } catch {
+        // runner 可能已结束
+      }
       runtime.unsubscribe();
       for (const client of runtime.clients) client.end();
       for (const resolve of runtime.pendingApprovals.values()) resolve('cancelled');
@@ -492,6 +499,16 @@ export class WebServer {
           workspace: this.options.workspace ?? null,
           cwd: this.options.cwd,
           sessions: this.options.store.list().length,
+        });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/health') {
+        const running = [...this.runtimes.values()].filter((runtime) => runtime.runner.isRunning).length;
+        return send(res, 200, {
+          ok: true,
+          uptimeMs: Date.now() - this.startedAt,
+          sessions: this.runtimes.size,
+          running,
         });
       }
 

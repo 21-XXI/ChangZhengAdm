@@ -27,6 +27,8 @@ import type { McpToolInfo } from '../plugins/mcp/registry.ts';
 import { buildSystemPrompt } from '../kernel/prompt/sections.ts';
 import type { PromptSection } from '../kernel/prompt/sections.ts';
 import { readProjectInstructions } from '../kernel/prompt/project.ts';
+import { loadPricing } from '../kernel/pricing.ts';
+import type { PricingTable } from '../kernel/pricing.ts';
 import { mergeRuntimeModes } from '../kernel/mode-resolve.ts';
 import { repairSession } from '../kernel/repair.ts';
 import { SandboxManager } from '../plugins/core/sandbox/manager.ts';
@@ -591,6 +593,12 @@ async function main(): Promise<void> {
 
   // 环境事实：探测一次，注入系统提示词；不替模型决定用哪个工具
   const projectEnv = await probeProject({ cwd: options.cwd });
+  const pricing: PricingTable = loadPricing(options.cwd);
+  const budgetFor = (profile: HarnessProfile): { maxTokens?: number; maxCostUsd?: number } | undefined => {
+    const budget = profile.budget;
+    if (!budget || (budget.maxTokens === undefined && budget.maxCostUsd === undefined)) return undefined;
+    return { maxTokens: budget.maxTokens, maxCostUsd: budget.maxCostUsd };
+  };
 
   const toolNamesFor = (mode: string, profile: HarnessProfile): string[] => {
     if (mode === 'long-horizon') {
@@ -783,6 +791,8 @@ async function main(): Promise<void> {
         llm: createAdapter(options, profile),
         model: sessionModel,
         maxSteps: profile.budget?.maxSteps ?? 120,
+        budget: budgetFor(profile),
+        pricing,
         hooks: permissionHooks,
         getReasoningEffort: () => settings.reasoningEffort,
         meter: new TokenMeter(),
@@ -801,6 +811,8 @@ async function main(): Promise<void> {
       llm: createAdapter(options, profile),
       model: sessionModel,
       maxSteps: profile.budget?.maxSteps ?? options.maxSteps,
+      budget: budgetFor(profile),
+      pricing,
       hooks: permissionHooks,
       getReasoningEffort: () => settings.reasoningEffort,
       meter: new TokenMeter(),
@@ -933,6 +945,7 @@ async function main(): Promise<void> {
             store,
             agent: benchProfile,
             runExternal,
+            pricing,
             createAdapter: (target) => createAdapter(options, target),
             makeTools: (target) => buildTools(target, { sandbox, sandboxPolicy }),
             mcpTools: mcpInfos,
@@ -984,6 +997,7 @@ async function main(): Promise<void> {
       store,
       agent: systemAgent,
       runExternal,
+      pricing,
       createAdapter: (target) => createAdapter(options, target),
       makeTools: (target) => buildTools(target, { sandbox, sandboxPolicy }),
       mcpTools: mcpInfos,
@@ -1017,6 +1031,7 @@ async function main(): Promise<void> {
         store,
         agent: systemAgent,
         runExternal,
+        pricing,
         createAdapter: (target) => createAdapter(options, target),
         makeTools: (target) => buildTools(target, { sandbox, sandboxPolicy }),
       mcpTools: mcpInfos,
@@ -1079,6 +1094,7 @@ async function main(): Promise<void> {
           store,
           agent: systemAgent,
           runExternal,
+          pricing,
           createAdapter: (target) => createAdapter(options, target),
           makeTools: (target) => buildTools(target, { sandbox, sandboxPolicy }),
       mcpTools: mcpInfos,
@@ -1111,6 +1127,9 @@ async function main(): Promise<void> {
     console.log(`Web UI: ${url}`);
     console.log('按 Ctrl+C 退出（只监听 127.0.0.1）');
     process.on('SIGINT', () => {
+      void server.close().then(() => process.exit(0));
+    });
+    process.on('SIGTERM', () => {
       void server.close().then(() => process.exit(0));
     });
     return;

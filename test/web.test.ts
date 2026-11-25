@@ -782,6 +782,22 @@ test('审批白名单 API：添加 / 列表 / 删除', async () => {
   }
 });
 
+test('health：返回 ok / uptime / 会话数', async () => {
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }]);
+  const { url } = await server.listen();
+  try {
+    const response = await fetch(`${url}/api/health`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { ok: boolean; uptimeMs: number; sessions: number; running: number };
+    assert.equal(body.ok, true);
+    assert.ok(body.uptimeMs >= 0);
+    assert.equal(body.sessions, 0);
+    assert.equal(body.running, 0);
+  } finally {
+    await server.close();
+  }
+});
+
 test('运行视图：没有接编排器时明确拒绝', async () => {
   const { server } = startServer([{ kind: 'finish', reason: 'stop' }]);
   const { url } = await server.listen();

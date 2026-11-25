@@ -72,7 +72,7 @@ export interface HarnessProfile {
   sandbox?: SandboxMode;
   /** 逐 profile 的上下文预算：窗口、是否自动压缩、阈值与保留比例 */
   compaction?: { enabled?: boolean; contextWindow?: number; thresholdRatio?: number; retainRatio?: number };
-  budget?: { maxSteps?: number };
+  budget?: { maxSteps?: number; maxTokens?: number; maxCostUsd?: number };
   /** 这个角色的验收口径：脚本判定优先于主观判断 */
   acceptance?: Acceptance[];
   notes?: string;

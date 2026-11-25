@@ -74,6 +74,8 @@ export interface NodeLedger {
   /** 因验收失败而追加的轮次；交付模式的目标是 0 */
   retries: number;
   steps: number;
+  /** 已知定价时的美元成本；没有价格就不填，避免假装免费 */
+  costUsd?: number;
 }
 
 export interface NodeRun {

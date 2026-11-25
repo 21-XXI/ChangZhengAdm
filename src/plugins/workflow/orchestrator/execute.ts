@@ -10,6 +10,7 @@
 
 import type { Agent } from '../../../kernel/agent.ts';
 import { Agent as AgentCtor } from '../../../kernel/agent.ts';
+import { costOf } from '../../../kernel/pricing.ts';
 import type { LlmAdapter } from '../../../kernel/events.ts';
 import { buildSystemPrompt } from '../../../kernel/prompt/sections.ts';
 import { Session } from '../../../kernel/session.ts';
@@ -57,6 +58,8 @@ export interface ExecuteDeps {
   kind?: Run['kind'];
   /** 外部取消：中断当前节点并停止派发后续节点 */
   signal?: AbortSignal;
+  /** 已知定价时把节点 usage 折算成成本 */
+  pricing?: import('../../../kernel/pricing.ts').PricingTable;
   /** 派生这些节点会话的编排会话 id（长程任务用；侧栏据此隐藏内部会话） */
   parentSessionId?: string;
   /** 节点使用的推理强度（跟随发起会话的设置） */
@@ -423,6 +426,10 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
       llm: deps.createAdapter(profile),
       model: profile.model.model,
       maxSteps: deps.maxStepsPerNode ?? profile.budget?.maxSteps ?? 40,
+      budget: profile.budget
+        ? { maxTokens: profile.budget.maxTokens, maxCostUsd: profile.budget.maxCostUsd }
+        : undefined,
+      pricing: deps.pricing,
       reasoningEffort: deps.reasoningEffort,
       compaction: profile.compaction
         ? { enabled: true, contextWindow: 64_000, thresholdRatio: 0.75, retainRatio: 0.16, ...profile.compaction }
@@ -494,6 +501,10 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
       steps: usage.steps,
       retries: record.ledger.retries,
     };
+    if (deps.pricing) {
+      const cost = costOf(deps.pricing, profile.model.model, { input: usage.input, output: usage.output });
+      if (cost.usd !== null) record.ledger.costUsd = cost.usd;
+    }
     record.endedAt = new Date().toISOString();
     deps.onEvent?.({ type: 'node-end', nodeId: node.id, status: record.status, ledger: record.ledger });
 
@@ -501,6 +512,9 @@ export async function executeGraph(graph: TaskGraph, deps: ExecuteDeps): Promise
     run.ledger.outputTokens += record.ledger.outputTokens;
     run.ledger.steps += record.ledger.steps;
     run.ledger.retries += record.ledger.retries;
+    if (record.ledger.costUsd !== undefined) {
+      run.ledger.costUsd = (run.ledger.costUsd ?? 0) + record.ledger.costUsd;
+    }
     deps.onRunUpdate?.(run);
   }
 

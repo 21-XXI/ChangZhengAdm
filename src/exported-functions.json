@@ -61,6 +61,11 @@
     "workspacePluginConfigPath"
   ],
   "kernel/plugin/types.ts": [],
+  "kernel/pricing.ts": [
+    "costOf",
+    "loadPricing",
+    "priceFor"
+  ],
   "kernel/prompt/context.ts": [
     "renderTurnContext"
   ],

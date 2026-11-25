@@ -15,6 +15,8 @@ import type { ToolHooks, ToolResult } from './tools/pipeline.ts';
 import type { ToolRegistry } from './tools/registry.ts';
 import { executeBatch } from './tools/executor.ts';
 import type { TokenMeter } from './tokens.ts';
+import type { PricingTable } from './pricing.ts';
+import { costOf } from './pricing.ts';
 
 export interface LoopDeps {
   session: Session;
@@ -41,6 +43,10 @@ export interface LoopDeps {
   contextProvider?: (info: { turn: number; userMessages: string[] }) => string | null;
   /** 模型重试：只在还没有任何输出/工具调用/用量时重试（默认 2 次，200ms 指数退避） */
   retry?: { attempts?: number; baseDelayMs?: number };
+  /** 成本定价；没配价格时只按 token 预算，不假装成本为 0 */
+  pricing?: PricingTable;
+  /** 会话级预算：token 总量或美元成本超限就结束本轮 */
+  budget?: { maxTokens?: number; maxCostUsd?: number };
 }
 
 export interface TurnResult {
@@ -50,6 +56,19 @@ export interface TurnResult {
 }
 
 const DEFAULT_MAX_STEPS = 50;
+
+/** 会话累计 usage（跨 turn） */
+function usedTokens(session: Session): { input: number; output: number } {
+  let input = 0;
+  let output = 0;
+  for (const event of session.events) {
+    if (event.type !== 'assistant/message') continue;
+    const usage = event.data.usage as { inputTokens?: number; outputTokens?: number } | undefined;
+    input += usage?.inputTokens ?? 0;
+    output += usage?.outputTokens ?? 0;
+  }
+  return { input, output };
+}
 
 interface PendingToolCall {
   id: string;
@@ -98,6 +117,29 @@ export async function runTurn(
 
   let steps = 0;
   let reason: TurnEndReason = { kind: 'complete' };
+  const priorUsage = usedTokens(session);
+  const budgetMessage = (input: number, output: number): string | null => {
+    const budget = deps.budget;
+    if (!budget) return null;
+    if (typeof budget.maxTokens === 'number' && budget.maxTokens > 0 && input + output > budget.maxTokens) {
+      return `预算超限：tokens ${input + output} > ${budget.maxTokens}`;
+    }
+    if (typeof budget.maxCostUsd === 'number' && budget.maxCostUsd > 0 && deps.pricing) {
+      const cost = costOf(deps.pricing, model, { input, output });
+      if (cost.usd !== null && cost.usd > budget.maxCostUsd) {
+        return `预算超限：$${cost.usd.toFixed(4)} > $${budget.maxCostUsd}`;
+      }
+    }
+    return null;
+  };
+  const initialBudget = budgetMessage(priorUsage.input, priorUsage.output);
+  if (initialBudget) {
+    session.append('turn/end', { turn, reason: { kind: 'error', message: initialBudget } });
+    session.flush(true);
+    return { turn, reason: { kind: 'error', message: initialBudget }, steps: 0 };
+  }
+  let turnInput = 0;
+  let turnOutput = 0;
 
   try {
     for (let step = 1; step <= maxSteps; step++) {
@@ -135,6 +177,7 @@ export async function runTurn(
       let usage: { inputTokens: number; outputTokens: number } | undefined;
       let streamError: { code: string; message: string; retryable?: boolean } | undefined;
       let aborted = false;
+      let budgetHit: string | null = null;
 
       // 一次 step 内允许重试，但仅在“什么都没交付”时：避免重复文本/重复工具调用
       const retryConfig = deps.retry ?? {};
@@ -177,6 +220,9 @@ export async function runTurn(
             case 'usage':
               usage = { inputTokens: chunk.input, outputTokens: chunk.output };
               deps.meter?.recordUsage(chunk.input, chunk.output, messages.length);
+              turnInput += chunk.input;
+              turnOutput += chunk.output;
+              budgetHit = budgetMessage(priorUsage.input + turnInput, priorUsage.output + turnOutput);
               break;
             case 'finish': {
               if (chunk.reason === 'aborted') aborted = true;
@@ -194,6 +240,7 @@ export async function runTurn(
             aborted = true;
             break;
           }
+          if (budgetHit) break;
         }
 
         if (aborted || !streamError) break;
@@ -214,6 +261,21 @@ export async function runTurn(
         session.append('assistant/reasoning', { turn, step, content: reasoning });
         reasoning = '';
       };
+
+      if (budgetHit) {
+        flushReasoning();
+        if (text.length > 0) {
+          session.append('assistant/message', {
+            turn,
+            step,
+            message: { role: 'assistant', content: text },
+            usage,
+          });
+        }
+        session.append('step/end', { turn, step });
+        reason = { kind: 'error', message: budgetHit };
+        break;
+      }
 
       if (aborted) {
         // 中断：保留已交付的文本前缀，丢掉不完整的工具调用（宁可少做，也不能留下未配对的调用）

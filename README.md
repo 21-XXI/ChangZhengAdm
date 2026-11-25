@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **291 个测试全绿**
-- 源码约 **20,577 行**（TS 15,924 + 前端 4,653）
-- 测试约 **7,848 行**
+- **296 个测试全绿**
+- 源码约 **20,769 行**（TS 16,116 + 前端 4,653）
+- 测试约 **7,968 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -62,6 +62,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 | `.harness/approvals.json` | 审批白名单（总是允许的命令/路径） |
 | `.harness/snapshots/` | 写前文件快照（可回滚） |
 | `.harness/index.sqlite` | 派生索引：会话列表/搜索、Episode/Lesson 检索（可重建） |
+| `.harness/pricing.json` | 模型定价（每百万 token 美元），用于成本核算与预算 |
 | `.harness/memory/settings.json` | 归档学习是否允许消耗模型 token（默认关闭） |
 | `.harness/instructions.md`（或根 `AGENTS.md`） | 项目约定，注入系统提示词的稳定段 |
 | `.harness/sessions/` | 会话 JSONL（超过阈值自动切 `.seg-*` 分段） |
@@ -70,7 +71,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 
 `profiles.json`、`--profile`、角色配置已从代码里删除；旧命令行参数仍被忽略，旧模型名会自动迁移。
 
-环境变量：`HARNESS_SESSION_SEGMENT_BYTES`（会话分段阈值，默认 8 MiB）、`HARNESS_MEMORY_RETENTION_DAYS`（Episode 保留天数，默认 90，0=不归档）、`HARNESS_SANDBOX_NETWORK=host`（共享宿主网络，shell 逐次审批）、`HARNESS_SANDBOX_READ_ROOTS`（额外只读根，按系统路径分隔符拆分）。
+环境变量：`HARNESS_SESSION_SEGMENT_BYTES`（会话分段阈值，默认 8 MiB）、`HARNESS_MEMORY_RETENTION_DAYS`（Episode 保留天数，默认 90，0=不归档）、`HARNESS_SANDBOX_NETWORK=host`（共享宿主网络，shell 逐次审批）、`HARNESS_SANDBOX_READ_ROOTS`（额外只读根，按系统路径分隔符拆分）、`HARNESS_PRICE_INPUT_PER_M` / `HARNESS_PRICE_OUTPUT_PER_M`（没有 pricing.json 时的全局单价）。
 
 本地安全边界：Web 服务只绑 `127.0.0.1`，并校验 `Host`（只接受 loopback，挡 DNS rebinding）与写请求的 `Origin`（挡跨站 CSRF），请求体默认上限 8 MiB。
 
@@ -98,6 +99,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - 插件页：基础锁定、用户开关、创建插件、编辑入口、卸载、加载失败原因
 - 记忆页：Episode/Lesson 浏览、门控与灰度、归档学习 token 开关（模型提炼需确认）
 - Agent 页：三模式配置；外部 agent 写权限
+- `GET /api/health`：uptime / 会话数 / 运行中数量；关服务会先中断运行中的 turn
 
 ## 文档
 
