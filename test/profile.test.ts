@@ -145,6 +145,6 @@ test('shell 方言：由沙箱世界决定，工具名固定 shell', () => {
 });
 
 test('TOOL_IDS 与实现保持同步（新增工具时这里会提醒）', () => {
-  assert.deepEqual(TOOL_IDS, ['read', 'write', 'edit', 'glob', 'grep', 'shell', 'todo', 'exports', 'ptc']);
+  assert.deepEqual(TOOL_IDS, ['read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'shell', 'todo', 'exports', 'web_fetch', 'web_search', 'ptc']);
 });
 

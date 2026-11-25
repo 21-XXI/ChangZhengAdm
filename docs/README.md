@@ -1,6 +1,6 @@
 # 文档索引
 
-当前版本：2026-11-22 · 223 个测试全绿 · 源码约 16,670 行。
+当前版本：2026-11-26 · 268 个测试全绿 · 源码约 19,513 行。
 
 ## 当前文档
 
@@ -11,6 +11,7 @@
 | [plugins.md](plugins.md) | 插件清单、API、创建与维护 |
 | [agent-router.md](agent-router.md) | Codex / DSH / 自定义 CLI agent |
 | [ui.md](ui.md) | 视图、会话轨、输入区、上下文检查器 |
+| [memory-rl.md](memory-rl.md) | 事件记忆库、奖励与 RL 门控、工具自迭代 |
 | [development.md](development.md) | 测试、构建、提交检查 |
 | [../desktop/README.md](../desktop/README.md) | 桌面壳、运行期路径、打包 |
 

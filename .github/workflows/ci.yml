@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Syntax check (plain JS)
+        run: |
+          node --check src/plugins/web/app.js
+          node --check src/plugins/web/renderers.js
+          node --check desktop/app/main.js
+          node --check desktop/app/preload.js
+      - name: Tests
+        run: node --test --test-isolation=none test/*.test.ts
+      - name: Install dev tooling
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Export manifest is fresh
+        run: node src/gen-exported-functions.mjs && git diff --exit-code src/exported-functions.json

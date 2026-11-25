@@ -5,8 +5,8 @@ export function provider(): string {
   return process.env.HARNESS_PROVIDER ?? 'deepseek';
 }
 
-const ALL_TOOLS: ToolId[] = ['read', 'write', 'edit', 'glob', 'grep', 'todo', 'shell', 'exports'];
-const READ_TOOLS: ToolId[] = ['read', 'glob', 'grep', 'todo', 'shell', 'exports'];
+const ALL_TOOLS: ToolId[] = ['read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'todo', 'shell', 'exports', 'web_fetch', 'web_search'];
+const READ_TOOLS: ToolId[] = ['read', 'glob', 'grep', 'todo', 'shell', 'exports', 'web_fetch', 'web_search'];
 
 function base(model: string): ModeAgentConfig {
   return {

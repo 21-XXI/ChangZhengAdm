@@ -139,24 +139,6 @@ function makeContext(options: { pathname?: string; runs?: any[]; graph?: any; ta
       };
     }
     if (url.includes('/api/env')) return { env: { shell: { kind: 'pwsh' }, packageManager: 'pnpm', probes: [] }, text: '' };
-    if (url.includes('/api/context/preview')) {
-      return {
-        mode: 'standard',
-        text: '预览正文',
-        chars: 4,
-        tokensApprox: 1,
-        sections: [{ name: 'identity', order: -1000, chars: 4, tokensApprox: 1 }],
-        toolNames: ['read'],
-      };
-    }
-    if (url.includes('/api/profiles')) {
-      return {
-        path: 'profiles.example.json',
-        writePath: 'profiles.json',
-        readOnly: true,
-        profiles: [{ id: 'implement', name: '实现者', role: 'implement', model: { provider: 'd', model: 'm' }, tools: { include: ['read'] }, scope: { read: ['**'], write: [] } }],
-      };
-    }
     if (url.includes('/api/modes')) {
       return {
         modes: [
@@ -167,7 +149,6 @@ function makeContext(options: { pathname?: string; runs?: any[]; graph?: any; ta
         defaultMode: 'standard',
         models: ['m'],
         defaultModel: 'm',
-        profiles: ['implement'],
       };
     }
     if (url.includes('/task')) return { task: options.task ?? null };
@@ -206,11 +187,6 @@ function makeContext(options: { pathname?: string; runs?: any[]; graph?: any; ta
         ],
       };
     }
-    if (url.includes('/api/roles')) {
-      return {
-        roles: [{ id: 'implement', name: '实现者', role: 'implement', model: { provider: 'd', model: 'm' }, tools: { include: ['read'] }, scope: { read: ['**'], write: [] } }],
-      };
-    }
     if (url.includes('/api/sessions')) {
       return {
         sessions: [{ id: 'sess_1', title: '演示', createdAt: '', model: 'm', mode: options.sessionMode ?? 'standard' }],
@@ -225,6 +201,21 @@ function makeContext(options: { pathname?: string; runs?: any[]; graph?: any; ta
       };
     }
     if (url.includes('/api/runs')) return { runs: options.runs ?? [] };
+    if (url.includes('/api/memory/episodes')) {
+      return {
+        episodes: [],
+        summary: { total: 0, strong: 0, weak: 0, learnable: 0, meanReward: null, recentDelta: null, corrupted: false, segments: [], lastHash: null },
+      };
+    }
+    if (url.includes('/api/memory/lessons')) return { lessons: [], total: 0 };
+    if (url.includes('/api/gate')) {
+      return {
+        current: { policyId: 'pol_base', parentId: null, spec: {}, createdAt: '' },
+        candidates: [],
+        achievements: [],
+        thresholds: { minSamples: 20, minWinRate: 0.6, minBootLB: 0, maxCostRegression: 0.15 },
+      };
+    }
     return {};
   };
 
@@ -570,6 +561,16 @@ test('harness 配置：Agent 页按模式显示工具与上下文', async () => 
   assert.ok(after.includes('已选 1 个'), `点卡片应更新已选数量：${after.slice(0, 200)}`);
 });
 
+test('记忆页：/memory 渲染汇总与门控，且侧栏有入口', async () => {
+  const { elements } = await boot({ pathname: '/memory' });
+  const main = elements['#main'];
+  const text = flatten(main);
+  assert.ok(text.includes('记忆库'), `应渲染记忆页标题：${text.slice(0, 200)}`);
+  assert.ok(text.includes('晋升门控'), '应渲染门控区');
+  assert.ok(text.includes('当前 pol_base'), '应显示当前策略');
+  assert.ok(flatten(elements['#sidebar']).includes('记忆'), '侧栏应有记忆入口');
+});
+
 test('输入框下面：模式/模型/工作区三个开关，切模式会新建会话', async () => {
   const { elements, calls } = await boot();
   const main = elements['#main'];
@@ -679,8 +680,6 @@ function makeDesktopBridge() {
     apiKey: '',
     baseUrl: 'https://api.deepseek.com/v1',
     model: '',
-    profileFile: '',
-    profileId: 'implement',
     sandbox: 'workspace-write',
     port: 0,
     nodePath: '',
@@ -690,13 +689,11 @@ function makeDesktopBridge() {
     assetUrl: (name: string) => `adm-asset://local/${name}`,
     getConfig: async () => { calls.push(['getConfig']); return { ...config }; },
     saveConfig: async (next: any) => { calls.push(['saveConfig', next]); return next; },
-    profileIds: async () => [{ id: 'implement', name: '实现者' }, { id: 'verify', name: '验证者' }],
     versions: async () => ({ app: '0.1.0', electron: '44.7.0', chrome: '152', node: '24', workspace: 'C:/ws', mock: true }),
     pickDirectory: async () => null,
     pickFile: async () => null,
     openWorkspace: async () => true,
     openLog: async () => true,
-    openProfile: async () => true,
     restart: async () => true,
     about: async () => true,
     edit: async (action: string) => { calls.push(['edit', action]); return true; },

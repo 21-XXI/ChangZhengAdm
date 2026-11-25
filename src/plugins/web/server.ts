@@ -10,29 +10,29 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ApprovalHandler, ApprovalOutcome, ApprovalPolicy, ApprovalRequest } from '../../kernel/approvals.ts';
 import { createApprovalHooks } from '../../kernel/approvals.ts';
+import { AllowlistStore, deriveAllowMatch } from '../../kernel/allowlist.ts';
 import { isPermissionMode, isReasoningEffort, readSessionSettings } from '../../kernel/settings.ts';
 import type { SessionSettings } from '../../kernel/settings.ts';
 import type { AskUserAnswer, AskUserRequest } from '../core/ask/ask.ts';
 import type { CompactResult } from '../../kernel/compact.ts';
 import type { ToolCallBlock } from '../../kernel/events.ts';
 import type { SessionRunner } from '../../kernel/runner.ts';
-import type { Session } from '../../kernel/session.ts';
 import type { SessionStore } from '../../kernel/store.ts';
 import type { Workspace } from '../../kernel/workspace.ts';
 import { assertSessionWorkspace } from '../../kernel/workspace.ts';
 import type { ToolHooks, ToolResult } from '../../kernel/tools/pipeline.ts';
+import type { PluginWebRoute } from '../../kernel/plugin/types.ts';
 import { Session } from '../../kernel/session.ts';
 import { HarnessError } from '../../kernel/ids.ts';
 import { toolCatalog } from '../core/presets/profile.ts';
 import type { PromptSection } from '../../kernel/prompt/sections.ts';
 import { AgentStore } from '../core/agents/store.ts';
 import type { WorkMode } from '../workflow/modes/modes.ts';
-import { modeCatalog, modeSections, parseMode, requireMode } from '../workflow/modes/modes.ts';
-import type { PromptSection } from '../../kernel/prompt/sections.ts';
+import { modeCatalog, parseMode, requireMode } from '../workflow/modes/modes.ts';
 import type { ModeProgress } from '../workflow/modes/types.ts';
 import type { McpToolInfo } from '../mcp/registry.ts';
 import { MCP_SUGGESTIONS } from '../mcp/suggestions.ts';
@@ -85,12 +85,10 @@ export interface WebServerOptions {
   runGraph?: (graph: TaskGraph, onEvent: (event: OrchestratorEvent) => void, runId: string, kind?: 'orchestrated' | 'baseline') => Promise<Run>;
   /** 可选：账本落盘目录；有它，运行记录才能跨进程存活 */
   runStore?: RunStore;
-  /** 跑基线时用哪个 profile（默认取编排图首节点的 profile） */
+  /** 跑基线时用哪个角色名（默认取编排图首节点的 profile 名） */
   baselineProfileId?: string;
   /** 可选：把 brief 变成任务图（任务图编辑器的"从目标生成"） */
   planBrief?: (brief: string) => Promise<TaskGraph>;
-  /** 已知 profile id 列表，用于校验编辑器保存的图；传函数则每次重新取（配置台保存后立即可用） */
-  knownProfiles?: string[] | (() => string[]);
   /** 已连接的 MCP 工具：配置卡片与角色按需启用都读它 */
   mcpTools?: () => McpToolInfo[];
   /** 当前启用的模式（缺省用内置 catalog） */
@@ -105,8 +103,14 @@ export interface WebServerOptions {
   pluginRoot?: string;
   /** 插件工作区覆盖文件（默认 <cwd>/.harness/plugins.json） */
   pluginsConfigPath?: string;
-  /** 启动时 --profile 指向的文件：配置台默认读写它，并据此判断保存后是否需要重启 */
-  profilesFile?: string;
+  /** 插件事件桥：把会话/运行事件转发到插件总线（memory 等插件订阅） */
+  pluginEvents?: (type: string, data: unknown) => void;
+  /** 插件注册的 HTTP 路由；在内置路由之后、404 之前处理 */
+  pluginRoutes?: () => PluginWebRoute[];
+  /** 请求体上限（字节），默认 8 MiB */
+  maxBodyBytes?: number;
+  /** 审批白名单文件（默认 <cwd>/.harness/approvals.json） */
+  approvalsPath?: string;
 }
 
 interface Runtime {
@@ -142,9 +146,17 @@ function sse(res: ServerResponse, event: string, data: unknown): void {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, maxBytes = 8 * 1024 * 1024): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = chunk as Buffer;
+    size += buffer.length;
+    if (size > maxBytes) {
+      throw new HarnessError('BODY_TOO_LARGE', `请求体超过上限：${maxBytes} 字节`);
+    }
+    chunks.push(buffer);
+  }
   if (chunks.length === 0) return {};
   const text = Buffer.concat(chunks).toString('utf8');
   try {
@@ -160,6 +172,40 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   }
 }
 
+/** 插件路由匹配：支持 `/api/x/:id/y` 这样的单段参数（参数由 handler 自己解析） */
+function matchPluginPath(pattern: string, pathname: string): boolean {
+  if (pattern === pathname) return true;
+  if (!pattern.includes(':')) return false;
+  const patternParts = pattern.split('/');
+  const pathParts = pathname.split('/');
+  if (patternParts.length !== pathParts.length) return false;
+  for (let index = 0; index < patternParts.length; index++) {
+    const segment = patternParts[index];
+    if (segment.startsWith(':')) {
+      if (!pathParts[index]) return false;
+      continue;
+    }
+    if (segment !== pathParts[index]) return false;
+  }
+  return true;
+}
+
+/** 只接受本机访问：Host 必须是 loopback（挡住 DNS rebinding） */
+function isLoopbackHost(host: string): boolean {
+  if (!host) return false;
+  let name = host;
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']');
+    if (end === -1) return false;
+    name = host.slice(1, end);
+  } else {
+    const colon = host.lastIndexOf(':');
+    if (colon !== -1) name = host.slice(0, colon);
+  }
+  const lower = name.toLowerCase();
+  return lower === 'localhost' || lower === '127.0.0.1' || lower === '::1';
+}
+
 export class WebServer {
   private options: WebServerOptions;
   private runtimes = new Map<string, Runtime>();
@@ -171,15 +217,39 @@ export class WebServer {
   private renderersJs: string;
   private approvalPolicy: ApprovalPolicy;
   private approvalTimeoutMs: number;
+  private maxBodyBytes: number;
+  private allowlist: AllowlistStore;
 
   constructor(options: WebServerOptions) {
     this.options = options;
     this.approvalPolicy = options.approvalPolicy ?? 'ask';
     this.approvalTimeoutMs = options.approvalTimeoutMs ?? 120_000;
+    this.maxBodyBytes = options.maxBodyBytes ?? 8 * 1024 * 1024;
+    this.allowlist = new AllowlistStore(options.approvalsPath ?? join(options.cwd, '.harness', 'approvals.json'));
     this.appHtml = readFileSync(join(import.meta.dirname, 'app.html'), 'utf8');
     this.appJs = readFileSync(join(import.meta.dirname, 'app.js'), 'utf8');
     this.uiCss = readFileSync(join(import.meta.dirname, 'ui.css'), 'utf8');
     this.renderersJs = readFileSync(join(import.meta.dirname, 'renderers.js'), 'utf8');
+  }
+
+  /** Host / Origin 守卫：本地服务不该被任意网页或 rebinding 域名驱动 */
+  private guardRequest(req: IncomingMessage): string | null {
+    const host = String(req.headers.host ?? '');
+    if (!isLoopbackHost(host)) {
+      return `Host 不被允许：${host || '(空)'}（只接受本机访问）`;
+    }
+    const origin = req.headers.origin;
+    const method = req.method ?? 'GET';
+    if (origin && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+      try {
+        if (new URL(origin).host !== host) {
+          return `跨站请求被拒绝：Origin ${origin} 与 Host ${host} 不一致`;
+        }
+      } catch {
+        return `Origin 不合法：${origin}`;
+      }
+    }
+    return null;
   }
 
   async listen(): Promise<{ url: string; port: number }> {
@@ -217,6 +287,9 @@ export class WebServer {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean);
 
+    const guarded = this.guardRequest(req);
+    if (guarded) return send(res, 403, { error: guarded });
+
     try {
       // 单页 AppFrame：四个视图共用一个壳，路由由前端处理
       if (
@@ -230,6 +303,7 @@ export class WebServer {
           url.pathname === '/editor' ||
           url.pathname === '/editor.html' ||
           url.pathname === '/settings' ||
+          url.pathname === '/memory' ||
       url.pathname === '/plugins')
       ) {
         return send(res, 200, this.appHtml, 'text/html', NO_STORE);
@@ -251,7 +325,6 @@ export class WebServer {
         // 桌面端走 adm-asset://；浏览器/预览从工作区或仓库 resource 里取同一张背景
         const candidates = [
           join(this.options.cwd, 'resource', 'background.png'),
-          join(this.options.cwd, 'resource', 'backround.png'),
           join(this.options.cwd, '.harness', 'background.png'),
         ];
         const file = candidates.find((candidate) => existsSync(candidate));
@@ -301,7 +374,7 @@ export class WebServer {
       }
 
       if (req.method === 'PUT' && url.pathname === '/api/agents') {
-        const body = await readJson(req);
+        const body = await readJson(req, this.maxBodyBytes);
         if (typeof body.mode !== 'string' || !body.mode) return send(res, 400, { error: 'mode 不能为空' });
         try {
           const store = this.agentStore();
@@ -318,17 +391,39 @@ export class WebServer {
           modes: this.options.modeRuntime?.catalog() ?? modeCatalog(),
           defaultMode: this.options.defaultMode ?? 'standard',
           // 模式列表来自 modeRuntime；agent 模型来自 agents.json
-          profiles: [],
           defaultModel: this.options.model,
           models: [...new Set([this.options.model, ...agents.map((agent) => agent.model.model)].filter(Boolean))],
         });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/approvals') {
+        return send(res, 200, { rules: this.allowlist.list() });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/approvals') {
+        const body = await readJson(req, this.maxBodyBytes);
+        try {
+          const rule = this.allowlist.add({
+            tool: String(body.tool ?? ''),
+            match: String(body.match ?? ''),
+            note: typeof body.note === 'string' ? body.note : undefined,
+          });
+          return send(res, 201, { rule, rules: this.allowlist.list() });
+        } catch (error) {
+          return send(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      if (req.method === 'DELETE' && parts[0] === 'api' && parts[1] === 'approvals' && parts[2]) {
+        const removed = this.allowlist.remove(parts[2]);
+        return removed
+          ? send(res, 200, { ok: true, rules: this.allowlist.list() })
+          : send(res, 404, { error: '没有这条白名单规则' });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/session-prefs') {
         return send(res, 200, this.readSessionPrefs());
       }
       if (req.method === 'PUT' && url.pathname === '/api/session-prefs') {
-        const body = await readJson(req);
+        const body = await readJson(req, this.maxBodyBytes);
         this.writeSessionPrefs(body);
         return send(res, 200, this.readSessionPrefs());
       }
@@ -349,6 +444,10 @@ export class WebServer {
         return await this.createPlugin(req, res);
       }
 
+      if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'plugins' && parts[2] && parts[3] === 'uninstall') {
+        return await this.uninstallPlugin(parts[2], res);
+      }
+
       if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'plugins' && parts[2]) {
         return await this.togglePlugin(parts[2], req, res);
       }
@@ -366,12 +465,12 @@ export class WebServer {
       }
 
       if (req.method === 'POST' && url.pathname === '/api/sessions') {
-        const body = await readJson(req);
+        const body = await readJson(req, this.maxBodyBytes);
         let mode: string;
         try {
           mode = body.mode === undefined
             ? (this.options.defaultMode ?? 'standard')
-            : (this.options.modeRuntime?.require(body.mode) ?? requireMode(body.mode));
+            : (this.options.modeRuntime?.require(String(body.mode)) ?? requireMode(body.mode));
         } catch (error) {
           return send(res, 400, { error: error instanceof Error ? error.message : '模式不可用' });
         }
@@ -413,7 +512,7 @@ export class WebServer {
             return send(res, 200, { task });
           }
           if (req.method === 'PUT') {
-            const body = await readJson(req);
+            const body = await readJson(req, this.maxBodyBytes);
             const graph = validateTaskGraph(body.graph, this.agentStore().profile('long-horizon'));
             const task = updateTask(this.options.cwd, sessionId, { graph })
               ?? saveTask(this.options.cwd, { sessionId, graph, status: 'planned' });
@@ -422,9 +521,19 @@ export class WebServer {
         }
       }
 
+      // 插件路由（记忆库等）：放在内置路由之后，避免插件抢核心 API
+      for (const route of this.options.pluginRoutes?.() ?? []) {
+        if (route.method !== req.method || !matchPluginPath(route.path, url.pathname)) continue;
+        await route.handler(req, res);
+        return;
+      }
+
       send(res, 404, { error: 'not found' });
     } catch (err) {
       // 坏 JSON / 未知模式都是客户端问题，不要报成服务端 500
+      if (err instanceof HarnessError && err.code === 'BODY_TOO_LARGE') {
+        return send(res, 413, { error: err.message });
+      }
       if (err instanceof HarnessError && (err.code === 'INVALID_JSON' || err.code === 'MODE_INVALID')) {
         return send(res, 400, { error: err.message });
       }
@@ -432,7 +541,7 @@ export class WebServer {
     }
   }
 
-  /* ------------------------------ profile 配置台 ------------------------------ */
+  /* ------------------------------ 工作区路径守卫 ------------------------------ */
 
   /** 工作区内的 .json 路径；带 path 时校验越界与扩展名 */
   private insideWorkspacePath(raw: string, what: string): string {
@@ -448,150 +557,10 @@ export class WebServer {
     return target;
   }
 
-  /** 启动时 --profile 指向的文件（可以是工作区外，读取不设限） */
-  private startupProfilePath(): string | null {
-    const raw = this.options.profilesFile;
-    if (!raw) return null;
-    return resolve(this.options.cwd, raw);
-  }
-
-  /** 启动文件可写的位置：工作区外不写（边界就是边界），返回 null 表示不能写它 */
-  private startupProfileWritable(): string | null {
-    const startup = this.startupProfilePath();
-    if (!startup) return null;
-    const rel = relative(this.options.cwd, startup);
-    if (rel.startsWith('..') || isAbsolute(rel)) return null;
-    return startup;
-  }
-
-  /** 配置台的读路径：启动文件 → profiles.json → 仓库自带的示例（只读来源） */
-  private profileReadPath(raw: string | null | undefined): string {
-    if (raw) return this.insideWorkspacePath(raw, 'profile 文件');
-    const startup = this.startupProfilePath();
-    if (startup && existsSync(startup)) return startup;
-    const own = join(this.options.cwd, 'profiles.json');
-    if (existsSync(own)) return own;
-    const example = join(this.options.cwd, 'profiles.example.json');
-    return existsSync(example) ? example : own;
-  }
-
-  /** 配置台的写路径：启动文件；**永远不写示例文件**（启动文件是 *.example.json 时改写到 profiles.json） */
-  private profileWritePath(raw: string | null | undefined): string {
-    if (raw) return this.insideWorkspacePath(raw, 'profile 文件');
-    const startup = this.startupProfileWritable();
-    if (startup && !/\.example\.json$/i.test(startup)) return startup;
-    return join(this.options.cwd, 'profiles.json');
-  }
-
-  /** 任务图的读/写路径；不带 path 时落到 .harness/ 下的新文件（以前会误用 profiles.json） */
+  /** 任务图的读/写路径；不带 path 时落到 .harness/ 下的新文件 */
   private graphPath(raw: string | null | undefined): string {
     if (raw) return this.insideWorkspacePath(raw, '任务图');
     return join(this.options.cwd, '.harness', `graph_${Date.now().toString(36)}.json`);
-  }
-
-  /** knownProfiles 支持传函数：配置台保存后，任务图编辑器立即认新 id */
-  private knownProfileIds(): string[] {
-    const source = this.options.knownProfiles;
-    if (typeof source === 'function') {
-      try {
-        return source();
-      } catch {
-        return [];
-      }
-    }
-    return source ?? [];
-  }
-
-  private getProfiles(url: URL, res: ServerResponse): void {
-    try {
-      const path = this.profileReadPath(url.searchParams.get('path'));
-      const writePath = this.profileWritePath(url.searchParams.get('path'));
-      const head = {
-        path: this.relativeToCwd(path),
-        writePath: this.relativeToCwd(writePath),
-        readOnly: path !== writePath,
-        // 运行期读的是启动文件：编辑器写到了别的文件，就得重启才生效
-        restartRequired: this.startupProfilePath() !== null && this.startupProfileWritable() !== writePath,
-      };
-      if (!existsSync(path)) return send(res, 200, { ...head, profiles: [] });
-      const parsed = JSON.parse(readFileSync(path, 'utf8')) as { profiles?: unknown };
-      return send(res, 200, { ...head, profiles: validateProfiles(parsed.profiles) });
-    } catch (err) {
-      return send(res, 400, { error: err instanceof Error ? err.message : String(err) });
-    }
-  }
-
-  private async putProfiles(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    try {
-      const body = await readJson(req);
-      const path = this.profileWritePath(typeof body.path === 'string' ? body.path : null);
-      const profiles = validateProfiles(body.profiles);
-      writeFileSync(path, `${JSON.stringify({ profiles }, null, 2)}\n`, 'utf8');
-      const startup = this.startupProfilePath();
-      const restartRequired = startup !== null && startup !== path;
-      return send(res, 200, {
-        path: this.relativeToCwd(path),
-        writePath: this.relativeToCwd(path),
-        readOnly: false,
-        restartRequired,
-        profiles,
-        saved: true,
-        note: restartRequired
-          ? '已写入 ' + this.relativeToCwd(path) + '；运行期读的是启动时的 profile 文件，重启后生效'
-          : '聊天会话的工具集在服务启动时固定；任务图与计划器会读最新 profile',
-      });
-    } catch (err) {
-      return send(res, 400, { error: err instanceof Error ? err.message : String(err) });
-    }
-  }
-
-  /**
-   * 系统提示词预览：把"这个 profile 现在会注入什么上下文"如实算出来。
-   *
-   * 为什么放在服务端：组装逻辑在 core/prompt/sections.ts，前端复制一份必然漂移。
-   * 草稿 profile 也接受（配置台还没保存时就能看），校验不过就 400 说清原因。
-   */
-  private async previewContext(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    try {
-      const body = await readJson(req);
-      if (!body.profile || typeof body.profile !== 'object') {
-        return send(res, 400, { error: 'profile 不能为空' });
-      }
-      const profile = validateProfiles([body.profile])[0];
-      const mode = this.options.modeRuntime?.parse(body.mode, this.options.defaultMode ?? 'standard')
-        ?? parseMode(body.mode, this.options.defaultMode ?? 'standard');
-      const env = await probeProject({ cwd: this.options.cwd });
-      const envText = renderProjectEnv(env);
-      // 工具名从目录取：预览只关心"菜单里有哪些"，不需要真的构造沙箱/工具实例
-      const catalog = new Map(toolCatalog().map((entry) => [entry.id, entry.name]));
-      const toolNames = profile.tools.include.map((id) => catalog.get(id) ?? id);
-      const promptEnv = {
-        cwd: this.options.cwd,
-        model: profile.model.model,
-        toolNames,
-        sessionCreatedAt: new Date().toISOString(),
-        envText,
-        roleNotes: profile.notes,
-        extraSections: this.options.modeRuntime?.sections(mode) ?? modeSections(mode),
-      };
-      const sections = buildSections(promptEnv).map((section) => ({
-        name: section.name,
-        order: section.order,
-        chars: section.text.length,
-        tokensApprox: Math.ceil(section.text.length / 4),
-      }));
-      const text = buildSystemPrompt(promptEnv);
-      return send(res, 200, {
-        mode,
-        text,
-        chars: text.length,
-        tokensApprox: Math.ceil(text.length / 4),
-        sections,
-        toolNames,
-      });
-    } catch (err) {
-      return send(res, 400, { error: err instanceof Error ? err.message : String(err) });
-    }
   }
 
   /* ------------------------------ 任务图编辑器 ------------------------------ */
@@ -650,7 +619,7 @@ export class WebServer {
 
   private async putGraph(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
-      const body = await readJson(req);
+      const body = await readJson(req, this.maxBodyBytes);
       const path = this.graphPath(typeof body.path === 'string' ? body.path : null);
       const graph = validateTaskGraph(body.graph, this.agentStore().profile('long-horizon'));
       mkdirSync(dirname(path), { recursive: true });
@@ -663,10 +632,10 @@ export class WebServer {
 
   private async planBriefRoute(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!this.options.planBrief) {
-      return send(res, 400, { error: '这个服务没有接计划器（用 --profile 启动才支持）' });
+      return send(res, 400, { error: '这个服务没有接计划器（宿主没有注入 planBrief）' });
     }
     try {
-      const body = await readJson(req);
+      const body = await readJson(req, this.maxBodyBytes);
       const brief = typeof body.brief === 'string' ? body.brief.trim() : '';
       if (!brief) return send(res, 400, { error: 'brief 不能为空' });
 
@@ -729,9 +698,9 @@ export class WebServer {
 
   private async startRun(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!this.options.runGraph) {
-      return send(res, 400, { error: '这个服务没有接编排器（用 --profile 启动才支持运行视图）' });
+      return send(res, 400, { error: '这个服务没有接编排器（宿主没有注入 runGraph）' });
     }
-    const body = await readJson(req);
+    const body = await readJson(req, this.maxBodyBytes);
     const raw = typeof body.path === 'string' ? body.path : '';
     if (!raw) return send(res, 400, { error: 'path 不能为空：运行视图需要一份已保存的任务图' });
     let path: string;
@@ -745,8 +714,8 @@ export class WebServer {
     let graph: TaskGraph;
     try {
       const raw = JSON.parse(readFileSync(path, 'utf8')) as unknown;
-      // 和图编辑器保存时走同一套校验：不能运行一个连 id/profile 都对不上的图
-      graph = validateTaskGraph(raw, this.knownProfileIds());
+      // 和图编辑器保存时走同一套校验：不能运行一个连 id/角色都对不上的图
+      graph = validateTaskGraph(raw, this.agentStore().profile('long-horizon'));
     } catch (err) {
       return send(res, 400, { error: err instanceof Error ? err.message : '任务图不是合法 JSON' });
     }
@@ -765,6 +734,8 @@ export class WebServer {
         }, id);
         entry.run = run;
         entry.status = run.status === 'completed' ? 'completed' : 'failed';
+        // 运行结束 → 插件总线：记忆插件按节点生成带验收的 Episode
+        this.options.pluginEvents?.('run:end', { run });
         for (const client of entry.clients) sse(client, 'run-done', run);
       } catch (err) {
         entry.status = 'failed';
@@ -785,7 +756,7 @@ export class WebServer {
     }
 
     const profileId = this.options.baselineProfileId ?? run.graph.nodes[0]?.profile;
-    if (!profileId) return send(res, 400, { error: '任务图里没有可用的 profile' });
+    if (!profileId) return send(res, 400, { error: '任务图里没有可用的角色名' });
 
     const graph = buildBaselineGraph(run.graph, profileId);
     const baselineId = `base_${Date.now().toString(36)}`;
@@ -802,6 +773,7 @@ export class WebServer {
         }, baselineId, 'baseline');
         entry.run = result;
         entry.status = result.status === 'completed' ? 'completed' : 'failed';
+        this.options.pluginEvents?.('run:end', { run: result });
         for (const client of entry.clients) sse(client, 'run-done', result);
       } catch (err) {
         entry.status = 'failed';
@@ -898,7 +870,7 @@ export class WebServer {
     });
   }
 
-  /** 内建角色 + 用户 profile：长程任务和任务视图都用这份清单。 */
+  /** 会话轨置顶/重命名：服务端落 `.harness/session-prefs.json` */
   private prefsPath(): string {
     return join(this.options.cwd, '.harness', 'session-prefs.json');
   }
@@ -925,20 +897,6 @@ export class WebServer {
 
   private agentStore(): AgentStore {
     return this.options.agents ?? new AgentStore(this.options.cwd, this.options.model);
-  }
-
-  private roleProfiles(): HarnessProfile[] {
-    let user: HarnessProfile[] = [];
-    try {
-      const path = this.profileReadPath(null);
-      if (existsSync(path)) {
-        const parsed = JSON.parse(readFileSync(path, 'utf8')) as { profiles?: unknown };
-        user = validateProfiles(parsed.profiles);
-      }
-    } catch {
-      // 坏 profile 不阻断界面：退回纯内建角色
-    }
-    return mergeRoleProfiles(user, this.options.model);
   }
 
   private ensureRuntime(session: Session): Runtime {
@@ -981,6 +939,7 @@ export class WebServer {
           tool: request.tool,
           displayReason: request.displayReason,
           args: request.args,
+          allowMatch: deriveAllowMatch(request.tool, request.args),
         });
         setTimeout(() => {
           if (pendingApprovals.delete(request.callId)) {
@@ -1003,13 +962,34 @@ export class WebServer {
       onCompact: (result) => broadcast('compacted', { fromSeq: result.fromSeq, toSeq: result.toSeq }),
       onModeEvent: (progress) => broadcast('mode-event', progress),
       askUser,
-      hooks: createApprovalHooks({ policy: this.approvalPolicy, handler }),
+      hooks: createApprovalHooks({
+        policy: this.approvalPolicy,
+        handler,
+        allowlist: this.allowlist,
+        // 审批结果也是学习信号：记忆插件用它统计违规
+        onDecision: (request, outcome) => {
+          this.options.pluginEvents?.('approval:decision', {
+            sessionId: session.id,
+            callId: request.callId,
+            tool: request.tool,
+            outcome,
+          });
+        },
+      }),
     }, settings);
 
     const unsubscribe = session.subscribe((event) => {
       broadcast('event', { type: event.type, seq: event.seq, data: event.data });
       if (event.type === 'turn/start') broadcast('status', { running: true });
       if (event.type === 'turn/end') broadcast('status', { running: false, reason: event.data.reason });
+      // 插件总线：记忆等插件只读消费，不新增 session event type
+      this.options.pluginEvents?.('session:event', {
+        sessionId: session.id,
+        mode: session.meta.mode,
+        model: session.meta.model,
+        type: event.type,
+        data: event.data,
+      });
     });
 
     const runtime: Runtime = { session, runner, clients, settings, pendingApprovals, pendingQuestions, unsubscribe };
@@ -1072,7 +1052,7 @@ export class WebServer {
     const runtime = this.runtimeFor(sessionId);
     if (!runtime) return send(res, 404, { error: 'session not found' });
 
-    const body = await readJson(req);
+    const body = await readJson(req, this.maxBodyBytes);
     const text = typeof body.text === 'string' ? body.text : '';
     if (!text.trim()) return send(res, 400, { error: 'text 不能为空' });
 
@@ -1090,7 +1070,7 @@ export class WebServer {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const body = await readJson(req);
+    const body = await readJson(req, this.maxBodyBytes);
     if ('permission' in body && !isPermissionMode(body.permission)) {
       return send(res, 400, { error: 'permission 只能是 read-only / workspace-write / danger-full-access' });
     }
@@ -1128,7 +1108,7 @@ export class WebServer {
   ): Promise<void> {
     const runtime = this.runtimes.get(sessionId);
     if (!runtime) return send(res, 404, { error: 'session not found' });
-    const body = await readJson(req);
+    const body = await readJson(req, this.maxBodyBytes);
     const resolve = runtime.pendingQuestions.get(questionId);
     if (!resolve) return send(res, 409, { error: '没有待回答的问题' });
     runtime.pendingQuestions.delete(questionId);
@@ -1174,7 +1154,7 @@ export class WebServer {
   private async putPluginEntry(id: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
     const entry = this.workspacePluginEntry(id);
     if (!entry) return send(res, 404, { error: `不是工作区插件：${id}` });
-    const body = await readJson(req);
+    const body = await readJson(req, this.maxBodyBytes);
     if (typeof body.content !== 'string') return send(res, 400, { error: 'content 必须是字符串' });
     if (body.content.length > 1_000_000) return send(res, 400, { error: '入口文件过大（>1MB）' });
     writeFileSync(entry, body.content, 'utf8');
@@ -1182,7 +1162,7 @@ export class WebServer {
   }
 
   private async createPlugin(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const body = await readJson(req);
+    const body = await readJson(req, this.maxBodyBytes);
     const id = typeof body.id === 'string' ? body.id.trim() : '';
     if (!/^[a-z][a-z0-9-]*$/.test(id)) {
       return send(res, 400, { error: '插件 id 必须是小写字母开头，只含小写字母、数字、-' });
@@ -1249,12 +1229,43 @@ export class WebServer {
     });
   }
 
+  /** 卸载工作区插件：删目录 + 删清单条目（基础插件与越界目录拒绝） */
+  private async uninstallPlugin(id: string, res: ServerResponse): Promise<void> {
+    const paths = this.pluginPaths();
+    const builtin = readPluginConfig(join(paths.root, 'plugins.json')).plugins;
+    const workspace = readPluginConfig(paths.workspace).plugins;
+    const known = mergePluginManifests(builtin, workspace).find((plugin) => plugin.id === id);
+    if (!known) return send(res, 404, { error: `没有这个插件：${id}` });
+    if (known.required || builtin.some((plugin) => plugin.id === id)) {
+      return send(res, 400, { error: `内置/基础插件不能卸载：${id}（用户插件可以禁用或卸载）` });
+    }
+
+    const allowed = resolve(this.options.cwd, '.harness', 'plugins');
+    const target = resolve(allowed, id);
+    if (!target.startsWith(`${allowed}${sep}`)) {
+      return send(res, 400, { error: `插件目录越界：${id}` });
+    }
+    const removedDir = existsSync(target);
+    if (removedDir) rmSync(target, { recursive: true, force: true });
+
+    const entries = workspace.filter((plugin) => plugin.id !== id);
+    mkdirSync(dirname(paths.workspace), { recursive: true });
+    writeFileSync(paths.workspace, `${JSON.stringify({ version: 1, plugins: entries }, null, 2)}\n`, 'utf8');
+    return send(res, 200, {
+      ok: true,
+      id,
+      removedDir,
+      restartRequired: true,
+      workspaceConfig: paths.workspace,
+    });
+  }
+
   private async togglePlugin(
     id: string,
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const body = await readJson(req);
+    const body = await readJson(req, this.maxBodyBytes);
     if (typeof body.enabled !== 'boolean') {
       return send(res, 400, { error: 'enabled 必须是布尔值' });
     }
@@ -1267,7 +1278,13 @@ export class WebServer {
       return send(res, 400, { error: `基础插件不能禁用：${id}` });
     }
 
-    const entries = workspace.map((plugin) => ({
+    const entries: Array<{
+      id: string;
+      enabled?: boolean;
+      config?: unknown;
+      entry?: string;
+      requires?: string[];
+    }> = workspace.map((plugin) => ({
       id: plugin.id,
       enabled: plugin.enabled,
       config: plugin.config,
@@ -1302,7 +1319,7 @@ export class WebServer {
     const runtime = this.runtimes.get(sessionId);
     if (!runtime) return send(res, 404, { error: 'session not found' });
 
-    const body = await readJson(req);
+    const body = await readJson(req, this.maxBodyBytes);
     const decision = body.decision === 'allow' ? 'allowed-once' : 'rejected';
     const resolve = runtime.pendingApprovals.get(callId);
     if (!resolve) return send(res, 409, { error: '没有待处理的审批请求' });

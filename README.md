@@ -4,9 +4,10 @@
 
 ## 当前状态
 
-- **223 个测试全绿**
-- 源码约 **16,670 行**（TS 11,918 + 前端 4,752）
-- 测试约 **6,678 行**
+- **268 个测试全绿**
+- 源码约 **19,513 行**（TS 14,894 + 前端 4,619）
+- 测试约 **7,299 行**
+- MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
 ## 跑起来
@@ -57,10 +58,14 @@ src/plugins/mode-long-horizon/ 用户级长程模式插件
 | `.harness/agent-backends.json` | Codex / DSH / 自定义 CLI agent 命令模板 |
 | `.harness/plugins.json` | 用户插件与覆盖 |
 | `.harness/session-prefs.json` | 会话置顶 / 重命名 |
+| `.harness/approvals.json` | 审批白名单（总是允许的命令/路径） |
+| `.harness/instructions.md`（或根 `AGENTS.md`） | 项目约定，注入系统提示词的稳定段 |
 | `.harness/sessions/` | 会话 JSONL |
 | `.harness/runs/` | 运行账本 |
 
-`profiles.json`、`--profile`、角色配置已废弃；旧参数会被忽略，旧模型名会自动迁移。
+`profiles.json`、`--profile`、角色配置已从代码里删除；旧命令行参数仍被忽略，旧模型名会自动迁移。
+
+本地安全边界：Web 服务只绑 `127.0.0.1`，并校验 `Host`（只接受 loopback，挡 DNS rebinding）与写请求的 `Origin`（挡跨站 CSRF），请求体默认上限 8 MiB。
 
 ## UI
 
@@ -72,12 +77,13 @@ src/plugins/mode-long-horizon/ 用户级长程模式插件
 | Agent 配置 | `/editor` |
 | 应用设置 | `/settings` |
 | 插件 | `/plugins` |
+| 记忆 | `/memory` |
 
 - DSH 式命令面板 `Ctrl+K`
 - 会话搜索 / 置顶 / 重命名 / 删除 / 分页
 - 输入区两行：模式/模型/工作区/Agent；权限/推理
 - 右侧统一上下文检查器：Agent、工具、MCP、插件状态
-- 插件页：基础锁定、用户开关、创建插件、编辑入口、加载失败原因
+- 插件页：基础锁定、用户开关、创建插件、编辑入口、卸载、加载失败原因
 - Agent 页：三模式配置；外部 agent 写权限
 
 ## 文档
@@ -87,6 +93,7 @@ src/plugins/mode-long-horizon/ 用户级长程模式插件
 - [docs/plugins.md](docs/plugins.md)：插件系统与创建插件
 - [docs/agent-router.md](docs/agent-router.md)：Codex / DSH 外部 agent
 - [docs/ui.md](docs/ui.md)：UI 结构与交互
+- [docs/memory-rl.md](docs/memory-rl.md)：事件记忆库与 RL 门控（设计稿）
 - [docs/development.md](docs/development.md)：测试、构建、维护
 - [docs/archive/](docs/archive/)：过时设计与历史归档
 

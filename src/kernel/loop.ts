@@ -34,6 +34,13 @@ export interface LoopDeps {
   onReasoning?: (delta: string) => void;
   onToolStart?: (call: ToolCallBlock) => void;
   onToolResult?: (result: ToolResult) => void;
+  /**
+   * 首轮上下文注入（记忆胶囊等）：只在该会话还没有 assistant 消息时调用一次。
+   * 放在 user/message 之前、system 段之后，返回空串或 null 表示不注入。
+   */
+  contextProvider?: (info: { turn: number; userMessages: string[] }) => string | null;
+  /** 模型重试：只在还没有任何输出/工具调用/用量时重试（默认 2 次，200ms 指数退避） */
+  retry?: { attempts?: number; baseDelayMs?: number };
 }
 
 export interface TurnResult {
@@ -71,6 +78,15 @@ export async function runTurn(
   const maxSteps = deps.maxSteps ?? DEFAULT_MAX_STEPS;
 
   session.append('turn/start', { turn });
+  // 首轮注入记忆胶囊：只做一次，之后它是稳定前缀的一部分（不每轮重写）
+  if (turn === 1 && deps.contextProvider && !session.events.some((event) => event.type === 'assistant/message')) {
+    try {
+      const extra = deps.contextProvider({ turn, userMessages });
+      if (extra && extra.trim()) session.append('system/message', { content: extra.trim() });
+    } catch {
+      // 记忆不可用不能挡住这一轮
+    }
+  }
   for (const content of userMessages) {
     session.append('user/message', { content, source: 'user' });
   }
@@ -117,48 +133,74 @@ export async function runTurn(
       let text = '';
       let reasoning = '';
       let usage: { inputTokens: number; outputTokens: number } | undefined;
-      let streamError: { code: string; message: string } | undefined;
+      let streamError: { code: string; message: string; retryable?: boolean } | undefined;
       let aborted = false;
 
-      for await (const chunk of llm.stream({
-        model,
-        messages,
-        tools: schemas,
-        reasoningEffort: deps.getReasoningEffort?.() ?? deps.reasoningEffort,
-        signal,
-      })) {
-        switch (chunk.kind) {
-          case 'text':
-            text += chunk.delta;
-            deps.onText?.(chunk.delta);
-            break;
-          case 'reasoning':
-            reasoning += chunk.delta;
-            deps.onReasoning?.(chunk.delta);
-            break;
-          case 'tool-call': {
-            const current = pending.get(chunk.index) ?? { id: '', name: '', arguments: '' };
-            if (chunk.id) current.id = chunk.id;
-            if (chunk.name) current.name = chunk.name;
-            if (chunk.argumentsDelta) current.arguments += chunk.argumentsDelta;
-            pending.set(chunk.index, current);
-            break;
-          }
-          case 'usage':
-            usage = { inputTokens: chunk.input, outputTokens: chunk.output };
-            deps.meter?.recordUsage(chunk.input, chunk.output, messages.length);
-            break;
-          case 'finish': {
-            if (chunk.reason === 'aborted') aborted = true;
-            if (chunk.reason === 'error') {
-              streamError = {
-                code: chunk.error?.code ?? 'STREAM_ERROR',
-                message: chunk.error?.message ?? '模型流式请求失败',
-              };
+      // 一次 step 内允许重试，但仅在“什么都没交付”时：避免重复文本/重复工具调用
+      const retryConfig = deps.retry ?? {};
+      const maxRetries = Math.max(0, Math.min(5, retryConfig.attempts ?? 2));
+      const baseDelayMs = Math.max(1, retryConfig.baseDelayMs ?? 200);
+      let attemptsMade = 0;
+
+      while (true) {
+        pending.clear();
+        text = '';
+        reasoning = '';
+        usage = undefined;
+        streamError = undefined;
+        aborted = false;
+
+        for await (const chunk of llm.stream({
+          model,
+          messages,
+          tools: schemas,
+          reasoningEffort: deps.getReasoningEffort?.() ?? deps.reasoningEffort,
+          signal,
+        })) {
+          switch (chunk.kind) {
+            case 'text':
+              text += chunk.delta;
+              deps.onText?.(chunk.delta);
+              break;
+            case 'reasoning':
+              reasoning += chunk.delta;
+              deps.onReasoning?.(chunk.delta);
+              break;
+            case 'tool-call': {
+              const current = pending.get(chunk.index) ?? { id: '', name: '', arguments: '' };
+              if (chunk.id) current.id = chunk.id;
+              if (chunk.name) current.name = chunk.name;
+              if (chunk.argumentsDelta) current.arguments += chunk.argumentsDelta;
+              pending.set(chunk.index, current);
+              break;
             }
+            case 'usage':
+              usage = { inputTokens: chunk.input, outputTokens: chunk.output };
+              deps.meter?.recordUsage(chunk.input, chunk.output, messages.length);
+              break;
+            case 'finish': {
+              if (chunk.reason === 'aborted') aborted = true;
+              if (chunk.reason === 'error') {
+                streamError = {
+                  code: chunk.error?.code ?? 'STREAM_ERROR',
+                  message: chunk.error?.message ?? '模型流式请求失败',
+                  retryable: chunk.error?.retryable === true,
+                };
+              }
+              break;
+            }
+          }
+          if (signal.aborted) {
+            aborted = true;
             break;
           }
         }
+
+        if (aborted || !streamError) break;
+        const untouched = text.length === 0 && reasoning.length === 0 && pending.size === 0 && usage === undefined;
+        if (!streamError.retryable || !untouched || attemptsMade >= maxRetries || signal.aborted) break;
+        attemptsMade += 1;
+        await sleep(baseDelayMs * 2 ** (attemptsMade - 1), signal);
         if (signal.aborted) {
           aborted = true;
           break;
@@ -274,4 +316,20 @@ export async function runTurn(
   session.append('turn/end', { turn, reason });
   session.flush(true);
   return { turn, reason, steps };
+}
+
+/** 可被 abort 打断的等待：退避期间用户取消要立刻返回 */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }

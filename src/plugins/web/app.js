@@ -441,10 +441,8 @@ const state = {
   newMode: 'standard',
   models: [],
   defaultModel: '',
-  roles: [],
   mcpTools: [],
   mcpSuggestions: [],
-  profileIds: [],
   workspace: null,
   // 对话是一条**节点流**：消息与工具卡按发生顺序排在同一个数组里。
   // 不再用 messages + tools Map 两套结构 —— 那样工具卡只能排在所有消息之后，时间线是错的。
@@ -457,10 +455,8 @@ const state = {
   agentsPath: '',
   agentMode: 'standard',
   agentBackends: [],
-  profiles: [],
   catalog: [],
   env: null,
-  profileIndex: 0,
   graphs: [],
   graph: null,
   graphPath: '',
@@ -476,9 +472,14 @@ const state = {
   menu: null,
   menuPanel: null,
   desktopConfig: null,
-  desktopProfiles: null,
   settingsError: null,
   settingsLoading: false,
+  /** 记忆库（只读）：/api/memory/episodes 的快照 */
+  memory: null,
+  memoryError: null,
+  memoryLoading: false,
+  /** 审批白名单（服务端持久化） */
+  approvalRules: [],
 };
 
 /* ---------------------------------- 工具 ---------------------------------- */
@@ -538,8 +539,8 @@ function sessionModel() {
 
 /* ---------------------------------- 路由 ---------------------------------- */
 
-const VIEW_PATH = { chat: '/', graph: '/graph', runs: '/runs', editor: '/editor', settings: '/settings', plugins: '/plugins' };
-const VIEW_TITLE = { chat: '对话', graph: '任务图', runs: '运行视图', editor: 'Agent', settings: '设置', plugins: '插件' };
+const VIEW_PATH = { chat: '/', graph: '/graph', runs: '/runs', editor: '/editor', settings: '/settings', plugins: '/plugins', memory: '/memory' };
+const VIEW_TITLE = { chat: '对话', graph: '任务图', runs: '运行视图', editor: 'Agent', settings: '设置', plugins: '插件', memory: '记忆' };
 
 function viewFromPath() {
   const path = location.pathname.replace(/\/+$/, '') || '/';
@@ -548,6 +549,7 @@ function viewFromPath() {
   if (path === '/editor') return 'editor';
   if (path === '/settings') return 'settings';
   if (path === '/plugins') return 'plugins';
+  if (path === '/memory') return 'memory';
   return 'chat';
 }
 
@@ -556,6 +558,7 @@ function go(view) {
   history.pushState({}, '', VIEW_PATH[view] ?? '/');
   render();
   if (view === 'plugins') void loadPlugins();
+  if (view === 'memory') void loadMemory();
 }
 
 window.addEventListener('popstate', () => { state.view = viewFromPath(); render(); });
@@ -593,9 +596,9 @@ function renderSidebar() {
   }
 
   const nav = el('div', { class: 'nav' });
-  const counts = { chat: state.sessions.length, runs: state.runs.length, plugins: state.plugins.length };
-  const glyphs = { chat: '◍', runs: '▤', plugins: '⚙' };
-  for (const view of ['chat', 'runs', 'plugins']) {
+  const counts = { chat: state.sessions.length, runs: state.runs.length, plugins: state.plugins.length, memory: state.memory?.summary?.total ?? 0 };
+  const glyphs = { chat: '◍', runs: '▤', plugins: '⚙', memory: '◈' };
+  for (const view of ['chat', 'memory', 'runs', 'plugins']) {
     nav.append(
       el('div', {
         class: 'nav-item', 'data-active': view === state.view ? '1' : '0', onclick: () => go(view),
@@ -642,7 +645,7 @@ function renderSidebar() {
 }
 
 function listLabel() {
-  return { chat: '会话', graph: '任务图', runs: '运行记录', editor: 'profile', settings: '设置', plugins: '插件' }[state.view] || '';
+  return { chat: '会话', graph: '任务图', runs: '运行记录', editor: 'Agent', settings: '设置', plugins: '插件', memory: '记忆' }[state.view] || '';
 }
 
 function sessionLabel(session) {
@@ -738,18 +741,20 @@ function renderList(box) {
     }
     if (rows.length === 0) rows.push(el('div', { class: 'empty' }, '去任务图点「运行」'));
   } else if (state.view === 'editor') {
-    state.profiles.forEach((profile, index) => {
+    // Agent 页左栏就是模式清单：每个模式一份 agent 配置
+    for (const [mode, agent] of Object.entries(state.agents || {})) {
       rows.push(el('div', {
-        class: 'row-item', 'data-active': index === state.profileIndex ? '1' : '0',
-        onclick: () => { state.profileIndex = index; render(); },
-      }, el('div', { class: 't' }, profile.name || profile.id), el('div', { class: 's' }, `${profile.role} · ${profile.tools.include.length} 个工具`)));
-    });
+        class: 'row-item', 'data-active': mode === state.agentMode ? '1' : '0',
+        onclick: () => { state.agentMode = mode; render(); },
+      }, el('div', { class: 't' }, modeLabelOf(mode)),
+        el('div', { class: 's' }, `${agent?.backend || 'llm'} · ${agent?.model?.model || '—'}`)));
+    }
   } else if (state.view === 'settings') {
     // 设置页的分节锚点：像 DSH 一样把设置当成有目录的页面，而不是一张长表单
     for (const [id, label, hint] of [
       ['settings-general', '通用', '工作区 / 端口 / Node'],
       ['settings-model', '模型', 'API Key / Base URL'],
-      ['settings-agent', 'Agent', 'profile / 沙箱'],
+      ['settings-agent', 'Agent', '模型 / 沙箱'],
       ['settings-update', '更新', '版本与更新源'],
       ['settings-about', '关于', '版本与日志'],
     ]) {
@@ -761,6 +766,16 @@ function renderList(box) {
         },
       }, el('div', { class: 't' }, label), el('div', { class: 's' }, hint)));
     }
+  } else if (state.view === 'memory') {
+    const episodes = state.memory?.episodes ?? [];
+    for (const episode of episodes.slice(0, 20)) {
+      rows.push(el('div', {
+        class: 'row-item',
+        onclick: () => { openRight(`${episode.kind} · ${episode.outcome.status}`, memoryDetail(episode)); },
+      }, el('div', { class: 't' }, episode.task?.brief?.slice(0, 40) || episode.episodeId),
+        el('div', { class: 's' }, `${rewardText(episode)} · step ${episode.actions.steps}`)));
+    }
+    if (episodes.length === 0) rows.push(el('div', { class: 'empty' }, '还没有 Episode'));
   } else {
     rows.push(el('div', { class: 'empty' }, '设置项在中间面板'));
   }
@@ -777,7 +792,7 @@ function render() {
 
 function renderMain() {
   // 滚动锚定：重建 DOM 前记住位置，若读者原本就在底部才跟着到底。
-  // 对话在 .flow 里滚，面板（配置台/任务图/运行）在 .panel 里滚，两者都要保住位置。
+  // 对话在 .flow 里滚，面板（Agent/任务图/运行）在 .panel 里滚，两者都要保住位置。
   const oldScroller = document.querySelector('.flow') || document.querySelector('.panel');
   const prev = oldScroller
     ? {
@@ -795,6 +810,7 @@ function renderMain() {
   else if (state.view === 'runs') main.append(renderRuns());
   else if (state.view === 'editor') main.append(renderAgents());
   else if (state.view === 'plugins') main.append(renderPlugins());
+  else if (state.view === 'memory') main.append(renderMemory());
   else main.append(renderAppSettings());
 
   const scroller = document.querySelector('.flow') || document.querySelector('.panel');
@@ -1273,7 +1289,39 @@ function renderApprovalPopup() {
       args ? el('pre', { class: 'approval-args' }, args) : null,
       el('div', { class: 'actions' },
         el('button', { class: 'btn-ok', onclick: () => decide(approval.callId, true) }, '允许一次'),
+        approval.allowMatch ? el('button', {
+          class: 'btn-ok',
+          title: `白名单：${approval.tool} · ${approval.allowMatch}`,
+          onclick: () => allowAlways(approval),
+        }, '总是允许') : null,
         el('button', { class: 'btn-no', onclick: () => decide(approval.callId, false) }, '拒绝')))));
+}
+
+async function allowAlways(approval) {
+  if (!approval.allowMatch) {
+    toast('这类调用无法提炼成白名单，只能用一次', true);
+    return;
+  }
+  try {
+    await api('/api/approvals', {
+      method: 'POST',
+      body: { tool: approval.tool, match: approval.allowMatch, note: '从审批弹窗加入' },
+    });
+    toast(`已加入白名单：${approval.tool} · ${approval.allowMatch}`);
+    await loadApprovalRules();
+    await decide(approval.callId, true);
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+async function loadApprovalRules() {
+  try {
+    const data = await api('/api/approvals');
+    state.approvalRules = data.rules ?? [];
+  } catch {
+    state.approvalRules = [];
+  }
 }
 
 /** DSH 式询问框：选项能点就点，也可以自己写一句；一次只问一个 */
@@ -1970,6 +2018,25 @@ async function togglePlugin(plugin) {
   }
 }
 
+async function uninstallPlugin(plugin) {
+  if (plugin.required || plugin.builtin) {
+    toast('内置/基础插件不能卸载', true);
+    return;
+  }
+  const confirmed = typeof window.confirm === 'function'
+    ? window.confirm(`卸载 ${plugin.title || plugin.id}？会删除工作区插件目录与清单条目。`)
+    : true;
+  if (!confirmed) return;
+  try {
+    await api(`/api/plugins/${encodeURIComponent(plugin.id)}/uninstall`, { method: 'POST', body: {} });
+    toast('已卸载，重启服务后生效');
+    await loadPlugins();
+    if (state.view === 'plugins') renderMain();
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
 async function restartService() {
   if (DESKTOP && typeof window.adm?.restart === 'function') {
     await window.adm.restart();
@@ -2079,7 +2146,8 @@ function renderPlugins() {
               plugin.overridden ? el('span', { class: 'chip' }, '已覆盖') : null,
               plugin.state === 'failed' ? el('span', { class: 'chip', 'data-tone': 'warn' }, '加载失败') : null,
               plugin.state === 'loaded' ? el('span', { class: 'chip' }, '已加载') : null,
-              !plugin.builtin ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => openPluginEditor(plugin) }, '编辑') : null),
+              !plugin.builtin ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => openPluginEditor(plugin) }, '编辑') : null,
+              !plugin.builtin && !plugin.required ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => uninstallPlugin(plugin) }, '卸载') : null),
             el('div', { class: 'hint-line' }, plugin.description || ''),
             plugin.error ? el('div', { class: 'hint-line', 'data-tone': 'warn' }, `错误：${plugin.error}`) : null,
             plugin.entry ? el('div', { class: 'hint-line plugin-entry' }, `入口：${plugin.entry}`) : null,
@@ -2497,9 +2565,8 @@ function roleFromDraft(draft) {
 
 /** 点一个角色：右栏同时配"节点"与"它的 harness"，数据流转也在同一处看 */
 function openNodeHarness(node, graph, run) {
-  const baseRole = state.roles.find((item) => item.id === node.profile)
-    || state.profiles.find((item) => item.id === node.profile)
-    || null;
+  // 节点没写内联 role 时，继承当前模式 agent 的默认 harness（与执行器一致）
+  const baseRole = state.agents['long-horizon'] || state.agents[state.agentMode] || null;
   const draft = roleDraftFor(node, baseRole);
   const nodeRun = nodeRunOf(run, node.id);
   const refresh = () => {
@@ -2572,7 +2639,8 @@ function openNodeHarness(node, graph, run) {
       onclick: () => { node.acceptance = [...node.acceptance, { kind: 'cmd', cmd: '', expect: { exitCode: 0 } }]; refresh(); },
     }, '+ 验收')));
 
-  const roleIds = [...new Set([node.profile, ...state.roles.map((item) => item.id), ...state.profiles.map((item) => item.id)])];
+  // 角色名只是节点的显示名：候选来自图里已有的名字，默认 harness 走模式 agent
+  const roleIds = [...new Set([node.profile ?? node.id, ...graph.nodes.map((item) => item.profile).filter(Boolean)])];
   body.append(nodePanelSection('角色 harness',
     el('div', { class: 'node-harness' },
       el('div', { class: 'form-row' },
@@ -2606,7 +2674,7 @@ function openNodeHarness(node, graph, run) {
           class: 'ghost-btn', type: 'button',
           onclick: () => { delete node.role; refresh(); },
         }, '恢复默认'),
-        el('span', { class: 'hint-line' }, '只改这个节点；不写 profiles.json')))));
+        el('span', { class: 'hint-line' }, '只改这个节点，不写全局配置')))));
 
   body.append(nodePanelSection('MCP 工具（按需启用）',
     mcpSelection(node, refresh)));
@@ -2672,7 +2740,7 @@ function renderGraph() {
         let n = state.graph.nodes.length + 1;
         while (state.graph.nodes.some((node) => node.id === `n${n}`)) n++;
         state.graph.nodes.push({
-          id: `n${n}`, title: '新角色', profile: state.profiles[0]?.id ?? 'implement',
+          id: `n${n}`, title: '新角色', profile: `role${n}`,
           instruction: '', dependsOn: [], acceptance: [],
         });
         state.graphNodeId = `n${n}`;
@@ -2738,7 +2806,7 @@ async function runGraph() {
   } catch (error) { toast(error.message, true); }
 }
 
-/* ---------------------------------- 配置台 ---------------------------------- */
+/* ---------------------------------- 面板 ---------------------------------- */
 
 function card(title, ...body) {
   return el('div', { class: 'card' },
@@ -2748,7 +2816,7 @@ function card(title, ...body) {
 
 const formRow = (...children) => el('div', { class: 'form-row' }, ...children);
 
-/* ------------------------------ 配置台：harness 可视化 ------------------------------ */
+/* ------------------------------ 工具画廊与卡片 ------------------------------ */
 
 const TOOL_GROUPS = [
   { id: 'files', label: '文件', tools: ['read', 'write', 'edit'] },
@@ -2760,29 +2828,6 @@ const SHELL_TOOL_IDS = new Set(['shell']);
 
 function toolEntry(id) {
   return state.catalog.find((tool) => tool.id === id) || { id, name: id, description: '', tokensApprox: 0 };
-}
-
-function addProfile() {
-  let n = state.profiles.length + 1;
-  while (state.profiles.some((profile) => profile.id === `role${n}`)) n++;
-  state.profiles.push({
-    id: `role${n}`,
-    name: `新角色 ${n}`,
-    role: `role${n}`,
-    model: { provider: 'deepseek', model: 'deepseek-chat' },
-    tools: { include: ['read'] },
-    scope: { read: ['**'], write: [] },
-  });
-  state.profileIndex = state.profiles.length - 1;
-  render();
-}
-
-function removeProfile() {
-  if (state.profiles.length <= 1) return toast('至少保留一个 profile', true);
-  const removed = state.profiles.splice(state.profileIndex, 1)[0];
-  state.profileIndex = Math.min(state.profileIndex, state.profiles.length - 1);
-  render();
-  toast(`已从草稿移除 ${removed.id}（保存后生效）`);
 }
 
 function toolCard(profile, id, selected, options) {
@@ -2844,71 +2889,6 @@ function toolPalette(profile, options = {}) {
   return root;
 }
 
-function setCompaction(profile, key, value) {
-  profile.compaction = { ...(profile.compaction || {}), [key]: value };
-}
-
-function mcpCatalogCard() {
-  const suggestions = state.mcpSuggestions ?? [];
-  const suggestionNodes = suggestions.map((item) => el('div', { class: 'mcp-card' },
-    el('div', { class: 'mcp-meta' },
-      el('div', { class: 'mcp-name' }, item.label, el('span', { class: 'chip' }, '推荐')),
-      el('div', { class: 'hint-line' }, item.description || ''),
-      el('div', { class: 'hint-line' }, item.note || ''))));
-
-  if (state.mcpTools.length === 0) {
-    return card('MCP 工具（已连接）',
-      el('div', { class: 'empty' }, '未连接 MCP 服务；系统 agent 只用内置工具。把服务写进 .harness/mcp.json 后重启。'),
-      ...suggestionNodes);
-  }
-  return card('MCP 工具（已连接）',
-    el('span', { class: 'hint-line' }, '系统 agent 自动启用；长程角色在任务视图里按需勾选，未勾选时按指令自动匹配。'),
-    ...state.mcpTools.map((info) => el('div', { class: 'mcp-card' },
-      el('div', { class: 'mcp-meta' },
-        el('div', { class: 'mcp-name' }, info.name, el('span', { class: 'chip' }, info.server)),
-        el('div', { class: 'hint-line' }, info.description || '')))),
-    suggestions.length > 0 ? el('span', { class: 'hint-line' }, '可考虑的 MCP 服务（需用户确认后再安装）') : null,
-    ...suggestionNodes);
-}
-
-function contextCard(profile) {
-  const compaction = profile.compaction || {};
-  const budget = profile.budget || {};
-  return card('上下文（窗口与压缩）',
-    field('角色说明（追加到系统提示词的 role-notes 段）',
-      textareaOf(profile.notes || '', (value) => { profile.notes = value; })),
-    el('div', { class: 'context-grid' },
-      field('上下文窗口（token）', numberOf(compaction.contextWindow ?? 64000, (value) => setCompaction(profile, 'contextWindow', value))),
-      field('压缩阈值（0–1）', numberOf(compaction.thresholdRatio ?? 0.75, (value) => setCompaction(profile, 'thresholdRatio', value))),
-      field('压缩保留（0–1）', numberOf(compaction.retainRatio ?? 0.16, (value) => setCompaction(profile, 'retainRatio', value))),
-      field('maxSteps（只防死循环）', numberOf(budget.maxSteps, (value) => { profile.budget = { ...(profile.budget || {}), maxSteps: value }; })),
-      field('沙箱', selectOf(['read-only', 'workspace-write', 'danger-full-access'], profile.sandbox || 'workspace-write', (value) => { profile.sandbox = value; }))),
-    el('div', { class: 'form-row' },
-      el('button', { class: 'ghost-btn', onclick: () => previewContext(profile) }, '预览系统提示词'),
-      el('span', { class: 'hint-line' }, '按当前草稿 + 当前工作模式即时组装，不写盘')),
-    el('span', { class: 'hint-line' }, '不设 maxInputTokens：所有 agent 只按上下文窗口压缩，不按输入 token 掐断'));
-}
-
-async function previewContext(profile) {
-  try {
-    const data = await api('/api/context/preview', { method: 'POST', body: { profile, mode: sessionMode() } });
-    const sections = (data.sections || []).map((section) =>
-      el('div', { class: 'ctx-section' },
-        el('span', { class: 'name' }, section.name),
-        el('span', { class: 'order' }, `#${section.order}`),
-        el('span', { class: 'spacer' }),
-        el('span', { class: 'chars' }, `${section.chars} 字符 · ≈${section.tokensApprox} tok`)));
-    openRight('系统提示词预览',
-      el('div', { class: 'ctx-preview' },
-        el('div', { class: 'ctx-meta' },
-          `模式 ${modeLabelOf(sessionMode())} · ${data.chars} 字符 · ≈${data.tokensApprox} tok · 工具 ${(data.toolNames || []).join(', ')}`),
-        el('div', { class: 'ctx-sections' }, ...sections),
-        el('pre', { class: 'mono ctx-pre' }, data.text || '')));
-  } catch (error) {
-    toast(error && error.message ? error.message : String(error), true);
-  }
-}
-
 async function saveAgents() {
   const agent = state.agents[state.agentMode];
   if (!agent) return;
@@ -2931,6 +2911,346 @@ function agentScopeText(agent, key) {
 
 function setAgentScope(agent, key, value) {
   agent.scope = { ...(agent.scope || {}), [key]: value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean) };
+}
+
+/* ---------------------------------- 记忆 ---------------------------------- */
+
+async function loadMemory() {
+  if (state.memoryLoading) return;
+  state.memoryLoading = true;
+  state.memoryError = null;
+  try {
+    const [episodes, lessons, gate] = await Promise.all([
+      api('/api/memory/episodes?limit=100'),
+      api('/api/memory/lessons?limit=50').catch(() => ({ lessons: [], total: 0 })),
+      api('/api/gate').catch(() => null),
+    ]);
+    state.memory = {
+      episodes: Array.isArray(episodes.episodes) ? episodes.episodes : [],
+      summary: episodes.summary ?? null,
+      lessons: Array.isArray(lessons.lessons) ? lessons.lessons : [],
+      lessonTotal: lessons.total ?? 0,
+      gate,
+    };
+  } catch (error) {
+    state.memoryError = error && error.message ? error.message : String(error);
+    state.memory = null;
+  } finally {
+    state.memoryLoading = false;
+    if (state.view === 'memory') renderMain();
+  }
+}
+
+function rewardText(episode) {
+  if (episode.reward?.scalar === null || episode.reward?.scalar === undefined) return '未评分';
+  const delta = episode.reward.delta === null || episode.reward.delta === undefined
+    ? ''
+    : ` · Δ${episode.reward.delta > 0 ? '+' : ''}${episode.reward.delta.toFixed(2)}`;
+  return `r ${episode.reward.scalar.toFixed(2)}${delta}`;
+}
+
+function memoryDetail(episode) {
+  const body = el('div', { class: 'node-panel' },
+    el('div', { class: 'form-row' },
+      el('span', { class: 'chip' }, episode.evidence === 'strong' ? '强证据' : '弱证据'),
+      el('span', { class: 'chip' }, episode.learnable ? '可学习' : '不可学习'),
+      el('span', { class: 'chip', 'data-tone': 'accent' }, rewardText(episode))));
+  body.append(kv('id', episode.episodeId));
+  if (episode.sessionId) body.append(kv('会话', episode.sessionId));
+  if (episode.runId) body.append(kv('运行', episode.runId));
+  if (episode.nodeId) body.append(kv('节点', episode.nodeId));
+  body.append(kv('步骤', String(episode.actions.steps)));
+  body.append(kv('工具', episode.actions.tools.join(' · ') || '—'));
+  body.append(kv('文件', (episode.actions.filesChanged || []).join(' · ') || '—'));
+  body.append(kv('token', `in ${episode.outcome.tokens.input} / out ${episode.outcome.tokens.output}`));
+  if (episode.outcome.acceptance) body.append(kv('验收', `${episode.outcome.acceptance.passed}/${episode.outcome.acceptance.total}`));
+  body.append(kv('时间', new Date(episode.ts).toLocaleString()));
+  return body;
+}
+
+function renderMemory() {
+  const wrap = el('div', { class: 'panel' });
+  const inner = el('div', { class: 'panel-inner settings-inner' });
+  wrap.append(inner);
+
+  if (!state.memory) {
+    if (!state.memoryLoading && !state.memoryError) void loadMemory();
+    inner.append(el('div', { class: 'empty' }, state.memoryError || '正在读取记忆库…'));
+    return wrap;
+  }
+
+  const summary = state.memory.summary ?? {
+    total: 0,
+    strong: 0,
+    weak: 0,
+    learnable: 0,
+    meanReward: null,
+    recentDelta: null,
+    corrupted: false,
+    segments: [],
+    lastHash: null,
+  };
+  inner.append(el('div', { class: 'settings-hero' },
+    el('h1', {}, '记忆库'),
+    el('p', {}, '事件化的经验库：只追加、哈希链、逐条 fsync；这里只读，门控与工具自迭代在后续阶段接入。')));
+  inner.append(el('div', { class: 'form-row' },
+    el('span', { class: 'chip' }, `Episode ${summary.total}`),
+    el('span', { class: 'chip', 'data-tone': 'accent' }, `强证据 ${summary.strong}`),
+    el('span', { class: 'chip' }, `弱证据 ${summary.weak}`),
+    el('span', { class: 'chip' }, `可学习 ${summary.learnable}`),
+    el('span', { class: 'chip' }, `均分 ${summary.meanReward === null ? '—' : summary.meanReward.toFixed(2)}`),
+    el('span', { class: 'chip' }, `近期 Δr ${summary.recentDelta === null ? '—' : summary.recentDelta.toFixed(2)}`),
+    summary.corrupted ? el('span', { class: 'chip', 'data-tone': 'err' }, '哈希链损坏') : null));
+  inner.append(el('div', { class: 'hint-line', style: 'margin:8px 0 12px' },
+    `${summary.segments.length} 个分段 · 链头 ${summary.lastHash ? `${summary.lastHash.slice(0, 18)}…` : '空'} · 只读`));
+
+  if (state.memory.episodes.length === 0) {
+    inner.append(el('div', { class: 'empty' }, '还没有 Episode：跑一轮对话或长程任务后再来。'));
+  } else {
+    for (const episode of state.memory.episodes) inner.append(memoryCard(episode));
+  }
+
+  // 经验（Lesson）：注入系统提示词的就是它们
+  inner.append(el('div', { class: 'settings-head', style: 'margin:18px 0 8px' },
+    el('h2', {}, `经验（${state.memory.lessonTotal ?? state.memory.lessons.length}）`),
+    el('span', { class: 'hint-line' }, '抽取自 Episode；首轮按任务相关度注入 Capsule')));
+  if (state.memory.lessons.length === 0) {
+    inner.append(el('div', { class: 'empty' }, '还没有提炼出经验：跑一轮带测试/验收的任务。'));
+  } else {
+    for (const lesson of state.memory.lessons) inner.append(lessonCard(lesson));
+  }
+
+  // 晋升门控：候选 → 评测 → 人工批准 → 晋升/回滚
+  inner.append(renderGateSection());
+
+  // Capsule 预览：输入任务描述，看看会被注入什么
+  const query = el('input', { class: 'mono', placeholder: '输入任务描述，预览会被注入的记忆…', style: 'flex:1' });
+  const output = el('pre', { class: 'mono', style: 'white-space:pre-wrap;margin:8px 0 0;max-height:240px;overflow:auto' }, '');
+  inner.append(el('div', { class: 'settings-group' },
+    el('div', { class: 'settings-head' }, el('h2', {}, 'Capsule 预览')),
+    el('div', { class: 'form-row' },
+      query,
+      el('button', { class: 'ghost-btn', onclick: async () => {
+        try {
+          const data = await api(`/api/memory/capsule?q=${encodeURIComponent(query.value || '')}`);
+          output.textContent = data.text || '（没有相关记忆）';
+        } catch (error) { output.textContent = error.message; }
+      } }, '预览')),
+    output));
+
+  return wrap;
+}
+
+function lessonCard(lesson) {
+  return el('div', { class: 'card' },
+    el('div', { class: 'card-head' },
+      el('h2', {}, lesson.kind),
+      el('span', { class: 'chip', 'data-tone': 'accent' }, `conf ${Number(lesson.confidence).toFixed(2)}`),
+      el('span', { class: 'chip' }, `支持 ${lesson.support}`),
+      el('span', { class: 'spacer' }),
+      el('span', { class: 'hint-line' }, lesson.signature === '*' ? '通用' : (lesson.appliesTo || []).join(' · ') || '任务内')),
+    el('div', { class: 'card-body' }, el('div', { class: 'hint-line' }, lesson.text)));
+}
+
+/* ---------------------------------- 门控 ---------------------------------- */
+
+const GATE_TONES = { draft: 'warn', evaluated: 'accent', approved: 'ok', promoted: 'ok', rejected: 'err' };
+
+async function gatePost(path, body) {
+  return api(path, { method: 'POST', body: body ?? {} });
+}
+
+function renderGateSection() {
+  const section = el('div', {});
+  const gate = state.memory?.gate;
+  section.append(el('div', { class: 'settings-head', style: 'margin:18px 0 8px' },
+    el('h2', {}, '晋升门控'),
+    el('span', { class: 'hint-line' }, '评测通过 + 人工批准才会晋升；回滚只需一次点击')));
+  if (!gate) {
+    section.append(el('div', { class: 'empty' }, '门控不可用（memory 插件未启用）'));
+    return section;
+  }
+
+  const current = gate.current ?? {};
+  section.append(el('div', { class: 'form-row', style: 'margin-bottom:10px' },
+    el('span', { class: 'chip', 'data-tone': 'accent' }, `当前 ${current.policyId || 'pol_base'}`),
+    el('span', { class: 'chip' }, `n≥${gate.thresholds?.minSamples ?? '—'} · 胜率≥${gate.thresholds?.minWinRate ?? '—'} · 下界>${gate.thresholds?.minBootLB ?? 0}`),
+    current.policyId && current.policyId !== 'pol_base'
+      ? el('button', { class: 'ghost-btn', onclick: async () => {
+          try { await gatePost('/api/gate/rollback', { by: 'user' }); await loadMemory(); }
+          catch (error) { toast(error.message, true); }
+        } }, '回滚到上一版')
+      : null));
+
+  // 新建候选
+  const title = el('input', { class: 'mono', placeholder: '候选标题（例如：改完先跑测试）' });
+  const why = el('input', { class: 'mono', placeholder: '为什么（失败簇/证据）' });
+  const promptText = el('textarea', { placeholder: '要追加的系统提示词段（例如：改完先跑 pnpm test 再汇报）' });
+  section.append(el('div', { class: 'settings-group' },
+    el('div', { class: 'settings-head' }, el('h2', {}, '新建候选')),
+    el('div', { class: 'form-row' }, title, why),
+    promptText,
+    el('div', { class: 'form-row' },
+      el('button', { class: 'ghost-btn', onclick: async () => {
+        try {
+          if (!title.value.trim() || !why.value.trim() || !promptText.value.trim()) return toast('标题 / 理由 / 提示词都要填', true);
+          await gatePost('/api/gate/candidates', {
+            kind: 'prompt',
+            title: title.value.trim(),
+            why: why.value.trim(),
+            specPatch: { promptSections: [{ name: `policy.${Date.now().toString(36)}`, text: promptText.value.trim() }] },
+          });
+          await loadMemory();
+          toast('候选已创建：先用 trials 评测再批准');
+        } catch (error) { toast(error.message, true); }
+      } }, '创建候选'))));
+
+  section.append(el('div', { class: 'form-row', style: 'margin:8px 0 4px' },
+    el('button', { class: 'ghost-btn', onclick: async () => {
+      try {
+        const result = await gatePost('/api/gate/generate', { kind: 'prompt' });
+        await loadMemory();
+        toast(result.created?.length ? `生成了 ${result.created.length} 条候选` : `没有生成：${(result.skipped ?? []).join('；')}`, !result.created?.length);
+      } catch (error) { toast(error.message, true); }
+    } }, '从失败簇生成候选'),
+    el('button', { class: 'ghost-btn', onclick: async () => {
+      try {
+        const result = await gatePost('/api/gate/generate', { kind: 'tool-plugin' });
+        await loadMemory();
+        toast(result.created?.length ? `生成了工具插件候选：${result.created[0].artifact?.pluginId ?? ''}` : `没有生成：${(result.skipped ?? []).join('；')}`, !result.created?.length);
+      } catch (error) { toast(error.message, true); }
+    } }, '生成工具插件'),
+    el('span', { class: 'hint-line' }, '生成只是候选：仍要 trials 评测 + 人工批准')));
+
+  const candidates = gate.candidates ?? [];
+  if (gate.canary) {
+    const verdict = gate.canary.lastVerdict;
+    section.append(el('div', { class: 'settings-group' },
+      el('div', { class: 'settings-head' },
+        el('h2', {}, '灰度中'),
+        el('span', { class: 'chip', 'data-tone': 'accent' }, `${gate.canary.policyId} · ${Math.round(gate.canary.ratio * 100)}%`),
+        el('span', { class: 'spacer' }),
+        verdict ? el('span', { class: 'chip', 'data-tone': verdict.state === 'rollback' ? 'err' : verdict.state === 'promote' ? 'ok' : 'warn' }, `${verdict.state} · n=${verdict.n} · LB ${verdict.bootLB}`) : el('span', { class: 'hint-line' }, '等待样本')),
+      el('div', { class: 'form-row' },
+        el('button', { class: 'send-btn', onclick: async () => {
+          try { await gatePost('/api/policy/promote-canary', { by: 'user' }); await loadMemory(); toast('灰度已转正'); }
+          catch (error) { toast(error.message, true); }
+        } }, '转正'),
+        el('button', { class: 'ghost-btn', onclick: async () => {
+          try { await gatePost('/api/policy/rollback-canary', { by: 'user' }); await loadMemory(); toast('已回滚灰度'); }
+          catch (error) { toast(error.message, true); }
+        } }, '回滚'))));
+  }
+  if (candidates.length === 0) {
+    section.append(el('div', { class: 'empty' }, '还没有候选。'));
+    return section;
+  }
+  for (const candidate of candidates) section.append(gateCandidateCard(candidate));
+
+  const achievements = gate.achievements ?? [];
+  if (achievements.length > 0) {
+    section.append(el('div', { class: 'settings-head', style: 'margin:14px 0 8px' }, el('h2', {}, `成就（${achievements.length}）`)));
+    for (const achievement of achievements) {
+      section.append(el('div', { class: 'card' },
+        el('div', { class: 'card-head' },
+          el('h2', {}, achievement.title),
+          el('span', { class: 'chip', 'data-tone': 'ok' }, '成就'),
+          el('span', { class: 'spacer' }),
+          el('span', { class: 'hint-line' }, `${achievement.policy?.from ?? 'base'} → ${achievement.policy?.to ?? ''}`)),
+        el('div', { class: 'card-body' },
+          el('div', { class: 'hint-line' }, achievement.lesson),
+          el('div', { class: 'form-row', style: 'margin-top:6px' },
+            el('span', { class: 'chip' }, `n ${achievement.evidence?.n}`),
+            el('span', { class: 'chip' }, `Δ ${achievement.evidence?.delta}`),
+            el('span', { class: 'chip' }, `胜率 ${achievement.evidence?.winRate}`),
+            el('span', { class: 'chip' }, `LB ${achievement.evidence?.bootLB}`),
+            el('span', { class: 'chip' }, `批准 ${achievement.approvedBy || 'user'}`)))));
+    }
+  }
+  return section;
+}
+
+function gateCandidateCard(candidate) {
+  const evaluation = candidate.evaluation;
+  const body = el('div', { class: 'card-body' }, el('div', { class: 'hint-line' }, candidate.why));
+  if (candidate.artifact) {
+    body.append(el('div', { class: 'form-row', style: 'margin-top:6px' },
+      el('span', { class: 'chip', 'data-tone': 'accent' }, `插件 ${candidate.artifact.pluginId}`),
+      el('span', { class: 'chip' }, `${Object.keys(candidate.artifact.files || {}).length} 个文件`),
+      el('span', { class: 'chip' }, `${(candidate.artifact.cases || []).length} 条契约用例`),
+      candidate.contract
+        ? el('span', { class: 'chip', 'data-tone': candidate.contract.ok ? 'ok' : 'err' }, candidate.contract.ok ? '契约通过' : '契约未过')
+        : null));
+  }
+  if (evaluation) {
+    body.append(el('div', { class: 'form-row', style: 'margin-top:6px' },
+      el('span', { class: 'chip' }, `n ${evaluation.n}`),
+      el('span', { class: 'chip' }, `胜率 ${evaluation.winRate}`),
+      el('span', { class: 'chip' }, `Δ ${evaluation.meanDelta}`),
+      el('span', { class: 'chip' }, `LB ${evaluation.bootLB}`),
+      el('span', { class: 'chip', 'data-tone': evaluation.pass ? 'ok' : 'err' }, evaluation.pass ? '评测通过' : evaluation.reasons.join('；'))));
+  }
+  if (candidate.status === 'draft' || candidate.status === 'evaluated') {
+    const trials = el('textarea', { placeholder: 'trials JSON：[{"current":{"reward":1,"hardFloor":true,"cost":0},"candidate":{"reward":1.4,"hardFloor":true,"cost":0}}]' });
+    body.append(el('div', { class: 'settings-group' },
+      el('div', { class: 'settings-head' }, el('h2', {}, '评测输入（trials JSON）')),
+      trials,
+      el('div', { class: 'form-row' },
+        el('button', { class: 'ghost-btn', onclick: async () => {
+          try {
+            const parsed = JSON.parse(trials.value);
+            if (!Array.isArray(parsed)) throw new Error('trials 必须是数组');
+            await gatePost(`/api/gate/candidates/${candidate.candidateId}/evaluate`, { trials: parsed });
+            await loadMemory();
+          } catch (error) { toast(error.message, true); }
+        } }, '评测'),
+        evaluation?.pass ? el('button', { class: 'send-btn', onclick: async () => {
+          try {
+            const result = await gatePost(`/api/gate/candidates/${candidate.candidateId}/approve`, { approvedBy: 'user' });
+            await loadMemory();
+            toast(result?.installed ? `已晋升并安装插件 ${result.installed.pluginId}，重启后生效` : '已晋升：新策略对新会话生效');
+          } catch (error) { toast(error.message, true); }
+        } }, candidate.artifact ? '批准并安装' : '批准并晋升') : null,
+        evaluation?.pass && !candidate.artifact ? el('button', { class: 'ghost-btn', onclick: async () => {
+          try {
+            await gatePost(`/api/gate/candidates/${candidate.candidateId}/approve`, { approvedBy: 'user', canary: true, ratio: 0.2 });
+            await loadMemory();
+            toast('已进入灰度：20% 新会话使用，指标变差会自动回滚');
+          } catch (error) { toast(error.message, true); }
+        } }, '灰度 20%') : null,
+        el('button', { class: 'ghost-btn', onclick: async () => {
+          try {
+            await gatePost(`/api/gate/candidates/${candidate.candidateId}/reject`, { reason: '手动拒绝' });
+            await loadMemory();
+          } catch (error) { toast(error.message, true); }
+        } }, '拒绝'))));
+  }
+  return el('div', { class: 'card' },
+    el('div', { class: 'card-head' },
+      el('h2', {}, candidate.title),
+      el('span', { class: 'chip', 'data-tone': GATE_TONES[candidate.status] || 'warn' }, candidate.status),
+      el('span', { class: 'spacer' }),
+      el('span', { class: 'hint-line' }, candidate.kind)),
+    body);
+}
+
+function memoryCard(episode) {
+  const tone = episode.learnable ? 'ok' : episode.evidence === 'weak' ? 'warn' : 'err';
+  return el('div', { class: 'card' },
+    el('div', { class: 'card-head' },
+      el('h2', {}, episode.kind === 'baseline' ? '基线' : episode.kind === 'node' ? `节点 ${episode.nodeId || ''}` : '会话轮次'),
+      el('span', { class: 'chip', 'data-tone': tone }, episode.outcome.status),
+      el('span', { class: 'spacer' }),
+      el('span', { class: 'hint-line' }, new Date(episode.ts).toLocaleString()),
+      el('span', { class: 'chip', 'data-tone': 'accent' }, rewardText(episode))),
+    el('div', { class: 'card-body' },
+      episode.task && episode.task.brief ? el('div', { class: 'hint-line' }, episode.task.brief) : null,
+      el('div', { class: 'form-row', style: 'margin-top:8px' },
+        el('span', { class: 'chip' }, `step ${episode.actions.steps}`),
+        el('span', { class: 'chip' }, `in ${episode.outcome.tokens.input} / out ${episode.outcome.tokens.output}`),
+        episode.actions.tools.length ? el('span', { class: 'chip' }, episode.actions.tools.join(' · ')) : null,
+        (episode.actions.filesChanged || []).length ? el('span', { class: 'chip' }, `${episode.actions.filesChanged.length} 个文件`) : null,
+        el('span', { class: 'chip' }, episode.evidence === 'strong' ? '强证据' : '弱证据'))));
 }
 
 function renderAgents() {
@@ -3006,86 +3326,6 @@ function renderAgents() {
   return wrap;
 }
 
-function renderSettings() {
-  const wrap = el('div', { class: 'panel' });
-  const inner = el('div', { class: 'panel-inner' });
-  wrap.append(inner);
-
-  const profile = state.profiles[state.profileIndex];
-  if (!profile) {
-    inner.append(el('div', { class: 'empty' }, '没有 profile'));
-    return wrap;
-  }
-
-  const cost = (profile.tools.include || []).reduce((sum, id) => sum + (toolEntry(id).tokensApprox || 0), 0);
-
-  // 顶部：角色 + 概览（配 harness 时先看"这套东西多大"）
-  inner.append(el('div', { class: 'harness-head' },
-    el('div', { class: 'harness-title' },
-      el('h1', {}, 'Harness 配置'),
-      el('span', { class: 'hint-line' }, `${profile.id} · ${profile.role}`)),
-    el('span', { class: 'spacer' }),
-    el('button', { class: 'ghost-btn', onclick: addProfile }, '+ 新角色'),
-    el('button', { class: 'ghost-btn', onclick: removeProfile }, '移除')));
-  inner.append(el('div', { class: 'harness-overview' },
-    el('span', { class: 'chip', 'data-tone': 'accent' }, `${profile.tools.include?.length ?? 0} 个工具`),
-    el('span', { class: 'chip' }, `≈${cost} tok/步`),
-    el('span', { class: 'chip' }, `${profile.model.provider}/${profile.model.model}`),
-    el('span', { class: 'chip' }, profile.sandbox || 'workspace-write'),
-    el('span', { class: 'chip' }, `上下文 ${(profile.compaction?.contextWindow ?? 64000).toLocaleString()}`)));
-
-  inner.append(card('工具菜单（可视化选择）', toolPalette(profile)));
-  inner.append(contextCard(profile));
-  inner.append(mcpCatalogCard());
-
-  inner.append(card('基本信息',
-    formRow(
-      field('id', inputOf(profile.id, (value) => { profile.id = value; })),
-      field('name', inputOf(profile.name, (value) => { profile.name = value; })),
-      field('role', inputOf(profile.role, (value) => { profile.role = value; }))),
-    formRow(
-      field('provider', inputOf(profile.model.provider, (value) => { profile.model.provider = value; })),
-      field('model', inputOf(profile.model.model, (value) => { profile.model.model = value; })))));
-
-  inner.append(card('读写边界',
-    formRow(
-      field('可读 read', textareaOf((profile.scope.read || []).join('\n'), (value) => { profile.scope.read = lines(value); })),
-      field('可写 write', textareaOf((profile.scope.write || []).join('\n'), (value) => { profile.scope.write = lines(value); })),
-      field('拒绝 deny', textareaOf((profile.scope.deny || []).join('\n'), (value) => {
-        const list = lines(value);
-        profile.scope.deny = list.length ? list : undefined;
-      })))));
-
-  // 运行与验收
-  profile.acceptance = profile.acceptance || [];
-  const acceptanceRows = profile.acceptance.map((item, index) => {
-    const kind = selectOf(['cmd', 'script', 'manual'], item.kind, (value) => { item.kind = value; render(); });
-    const value = inputOf(item.kind === 'manual' ? item.note || '' : item.cmd || item.path || '', (next) => {
-      if (item.kind === 'cmd') { item.cmd = next; delete item.path; delete item.note; }
-      else if (item.kind === 'script') { item.path = next; delete item.cmd; delete item.note; }
-      else { item.note = next; delete item.cmd; delete item.path; }
-    });
-    const exit = numberOf(item.expect?.exitCode ?? 0, (next) => { item.expect = { ...(item.expect || {}), exitCode: next }; });
-    const remove = el('button', { class: 'ghost-btn', onclick: () => { profile.acceptance.splice(index, 1); render(); } }, '✕');
-    return formRow(kind, value, exit, remove);
-  });
-  const addAcceptance = el('button', {
-    class: 'ghost-btn',
-    onclick: () => {
-      profile.acceptance = [...(profile.acceptance || []), { kind: 'cmd', cmd: '', expect: { exitCode: 0 } }];
-      render();
-    },
-  }, '+ 验收');
-  inner.append(card('运行与验收', ...acceptanceRows, addAcceptance));
-
-  // 环境事实
-  const probeText = (state.env?.env.probes || [])
-    .map((probe) => `${probe.ok ? '✓' : '✗'} ${probe.name}:${probe.target}${probe.detail ? ' — ' + probe.detail : ''}`)
-    .join('\n');
-  inner.append(card('环境探测（事实）', el('pre', { class: 'mono', style: 'margin:0;max-height:180px;overflow:auto' }, probeText)));
-
-  return wrap;
-}
 function field(label, control) {
   return el('div', { class: 'field' }, el('label', {}, label), control);
 }
@@ -3111,26 +3351,6 @@ function selectOf(options, value, onChange) {
 }
 function lines(text) {
   return text.split('\n').map((line) => line.trim()).filter(Boolean);
-}
-
-async function loadProfiles() {
-  const data = await api('/api/profiles');
-  state.profiles = data.profiles ?? [];
-  // writePath 而不是 path：没有 profiles.json 时服务端读的是示例文件，
-  // 但保存必须落到一个可写的真实文件，不能把示例改掉
-  state.profilesPath = data.writePath || data.path;
-  state.profileIndex = Math.min(state.profileIndex, Math.max(0, state.profiles.length - 1));
-}
-
-async function saveProfiles() {
-  try {
-    const path = state.profilesPath || 'profiles.json';
-    const data = await api('/api/profiles', { method: 'PUT', body: { path, profiles: state.profiles } });
-    state.profiles = data.profiles;
-    state.profilesPath = data.writePath || data.path;
-    render();
-    toast('已保存 ' + data.path + (data.note ? `（${data.note}）` : ''));
-  } catch (error) { toast(error.message, true); }
 }
 
 /* ---------------------------------- 右栏 ---------------------------------- */
@@ -3244,10 +3464,9 @@ const MENUS = {
       { label: '对话', run: () => go('chat') },
       { label: '任务图', run: () => go('graph') },
       { label: '运行视图', run: () => go('runs') },
-      { label: '配置台', run: () => go('editor') },
+      { label: 'Agent 配置', run: () => go('editor') },
       { sep: true },
       { label: '打开工作区', run: () => desktopCall('openWorkspace') },
-      { label: '打开 profile 文件', run: () => desktopCall('openProfile') },
       { label: '重启 agent 服务', run: () => desktopCall('restart') },
       { label: '打开日志', run: () => desktopCall('openLog') },
     ],
@@ -3404,14 +3623,6 @@ function settingsRow(label, control, hint) {
     el('div', { class: 'settings-control' }, control));
 }
 
-function settingsSelect(options, value, onChange) {
-  const node = el('select', {},
-    ...options.map(([optionValue, label]) =>
-      el('option', { value: optionValue, selected: optionValue === value ? '1' : null }, label)));
-  node.addEventListener('change', () => onChange(node.value));
-  return node;
-}
-
 function settingsInput(value, onInput, options = {}) {
   const node = el('input', {
     type: options.type || 'text',
@@ -3424,15 +3635,43 @@ function settingsInput(value, onInput, options = {}) {
   return node;
 }
 
+function approvalRulesSection() {
+  const section = el('div', { class: 'settings-group' },
+    el('div', { class: 'settings-head' },
+      el('h2', {}, '审批白名单'),
+      el('span', { class: 'hint-line' }, '命中即跳过审批；不放宽 scope 与沙箱')));
+  const rules = state.approvalRules || [];
+  if (rules.length === 0) {
+    section.append(el('div', { class: 'empty' }, '还没有白名单规则：审批弹窗里点「总是允许」会加一条。'));
+    return section;
+  }
+  for (const rule of rules) {
+    section.append(el('div', { class: 'form-row' },
+      el('span', { class: 'chip' }, rule.tool),
+      el('code', { class: 'mono', style: 'flex:1' }, rule.match),
+      el('button', {
+        class: 'ghost-btn',
+        onclick: async () => {
+          try {
+            const data = await api(`/api/approvals/${encodeURIComponent(rule.id)}`, { method: 'DELETE' });
+            state.approvalRules = data.rules ?? [];
+            renderMain();
+            toast('已移除白名单规则');
+          } catch (error) { toast(error && error.message ? error.message : String(error), true); }
+        },
+      }, '移除')));
+  }
+  return section;
+}
+
 function loadDesktopSettings() {
   if (state.settingsLoading || state.desktopConfig) return;
   state.settingsLoading = true;
   state.settingsError = null;
-  Promise.all([window.adm.getConfig(), window.adm.profileIds(), window.adm.versions()])
-    .then(([config, profiles, versions]) => {
+  Promise.all([window.adm.getConfig(), window.adm.versions()])
+    .then(([config, versions]) => {
       state.desktopConfig = config;
       state.desktopDraft = { ...config };
-      state.desktopProfiles = profiles;
       state.desktopVersions = versions;
     })
     .catch((error) => {
@@ -3463,8 +3702,11 @@ function renderAppSettings() {
   const inner = el('div', { class: 'panel-inner settings-inner' });
   wrap.append(inner);
 
+  // 审批白名单：浏览器与桌面都能管理
+  inner.append(approvalRulesSection());
+
   if (!window.adm) {
-    inner.append(el('div', { class: 'empty' }, '应用设置只在桌面端可用。浏览器里请直接编辑 profiles.json。'));
+    inner.append(el('div', { class: 'empty' }, '应用设置只在桌面端可用。浏览器里请在「Agent」页配置模型与工具，或直接编辑 .harness/agents.json。'));
     return wrap;
   }
   if (!state.desktopConfig) {
@@ -3478,7 +3720,7 @@ function renderAppSettings() {
 
   inner.append(el('div', { class: 'settings-hero' },
     el('h1', {}, '设置'),
-    el('p', {}, '改完保存会重启 agent 服务；工作区里的会话、账本与 profile 都不会丢。')));
+    el('p', {}, '改完保存会重启 agent 服务；工作区里的会话与账本都不会丢。')));
 
   inner.append(settingsGroup('工作区', 'agent 的读写边界与数据落点', [
     settingsRow('工作区目录', el('div', { class: 'settings-inline' },
@@ -3486,7 +3728,7 @@ function renderAppSettings() {
       el('button', { class: 'ghost-btn', onclick: async () => {
         const picked = await window.adm.pickDirectory();
         if (picked) { draft.workspace = picked; renderMain(); }
-      } }, '选择…')), '读写边界、.harness 与 profiles.json 都在这里'),
+      } }, '选择…')), '读写边界、.harness 都在这里'),
     settingsRow('端口', settingsInput(draft.port ?? 0, (value) => { draft.port = Number(value) || 0; }, { type: 'number' }), '0 = 自动分配'),
     settingsRow('Node 运行时', settingsInput(draft.nodePath || '', (value) => { draft.nodePath = value; }, { placeholder: '留空 = 使用 App 自带的 runtime/node.exe' }), '仅在自带运行时不可用时才需要指定'),
   ]));
@@ -3495,11 +3737,11 @@ function renderAppSettings() {
     settingsRow('API Key', settingsInput(draft.apiKey || '', (value) => { draft.apiKey = value; }, { type: 'password' }),
       draft.apiKey ? '会保存在本机配置里' : '当前为空：不联网，只验证界面与工具链路'),
     settingsRow('Base URL', settingsInput(draft.baseUrl || '', (value) => { draft.baseUrl = value; })),
-    settingsRow('模型名', settingsInput(draft.model || '', (value) => { draft.model = value; }, { placeholder: '留空 = 用 profile 里的 model' })),
+    settingsRow('模型名', settingsInput(draft.model || '', (value) => { draft.model = value; }, { placeholder: '留空 = 用各模式 agent 里的 model' })),
   ]));
 
   inner.append(settingsGroup('Agent', '模型、工具、边界与上下文在「Agent」页按模式配置', [
-    el('span', { class: 'hint-line' }, '不再使用 profiles.json / 默认 profile；每个模式一份 agent。'),
+    el('span', { class: 'hint-line' }, '不再使用 profiles.json；每个模式一份 agent，在「Agent」页改。'),
   ]));
 
   inner.append(settingsGroup('更新', '检查 latest.json，下载并通过 sha256 校验后覆盖安装', [
@@ -3566,12 +3808,11 @@ async function boot() {
     $('#frame').dataset.sidebar = 'collapsed';
   }
   try {
-    const [catalog, env, modes, workspace, roles] = await Promise.all([
+    const [catalog, env, modes, workspace] = await Promise.all([
       api('/api/tool-catalog'),
       api('/api/env'),
       api('/api/modes').catch(() => ({ modes: [], defaultMode: 'standard', models: [], defaultModel: '' })),
       api('/api/workspace').catch(() => ({ workspace: null })),
-      api('/api/roles').catch(() => ({ roles: [] })),
     ]);
     state.catalog = catalog.tools;
     state.mcpTools = catalog.mcp || [];
@@ -3582,9 +3823,7 @@ async function boot() {
     state.newMode = state.defaultMode;
     state.models = modes.models || (modes.defaultModel ? [modes.defaultModel] : []);
     state.defaultModel = modes.defaultModel || state.models[0] || '';
-    state.profileIds = modes.profiles || [];
     state.workspace = workspace.workspace || null;
-    state.roles = roles.roles || [];
   } catch { /* 服务未就绪 */ }
   try {
     const p = await api('/api/plugins');
@@ -3602,8 +3841,9 @@ async function boot() {
     if (Array.isArray(prefs.pinned)) state.pinnedSessions = prefs.pinned;
     if (prefs.renames && typeof prefs.renames === 'object') state.sessionRenames = prefs.renames;
   } catch { /* 旧本地副本 */ }
-  try { await loadProfiles(); } catch { /* 没有 profile 文件 */ }
   try { await loadSessions(); } catch { /* 忽略 */ }
+  try { await loadApprovalRules(); } catch { /* 服务未就绪 */ }
+  try { await loadMemory(); } catch { /* 记忆插件未启用 */ }
   try { await loadGraphs(); } catch { /* 忽略 */ }
   try { await loadRuns(); } catch { /* 忽略 */ }
   render();

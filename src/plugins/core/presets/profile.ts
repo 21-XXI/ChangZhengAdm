@@ -7,11 +7,13 @@
 
 import type { FsScope } from '../../../kernel/scope.ts';
 import { UNRESTRICTED_SCOPE } from '../../../kernel/scope.ts';
+import { HarnessError } from '../../../kernel/ids.ts';
 import type { ToolDef } from '../../../kernel/tools/registry.ts';
 import type { SandboxMode, SandboxPolicy } from '../sandbox/types.ts';
 import type { Acceptance } from '../../workflow/orchestrator/acceptance.ts';
 import { createFileTools } from '../tools/files.ts';
 import { createSearchTools } from '../tools/search.ts';
+import { createWebFetchTool, createWebSearchTool } from '../tools/web.ts';
 import type { SandboxLike } from '../shell/shell.ts';
 import { createShellTool } from '../shell/shell.ts';
 import { todoTool } from '../tools/todo.ts';
@@ -22,22 +24,28 @@ export type ToolId =
   | 'read'
   | 'write'
   | 'edit'
+  | 'apply_patch'
   | 'glob'
   | 'grep'
   | 'shell'
   | 'todo'
   | 'exports'
+  | 'web_fetch'
+  | 'web_search'
   | 'ptc';
 
 export const TOOL_IDS: ToolId[] = [
   'read',
   'write',
   'edit',
+  'apply_patch',
   'glob',
   'grep',
   'shell',
   'todo',
   'exports',
+  'web_fetch',
+  'web_search',
   'ptc',
 ];
 
@@ -81,7 +89,7 @@ export interface BuildToolsOptions {
 export function buildTools(profile: HarnessProfile, options: BuildToolsOptions = {}): ToolDef[] {
   const scope = profile.scope ?? UNRESTRICTED_SCOPE;
   const readOnly = options.sandboxPolicy?.mode === 'read-only' || profile.sandbox === 'read-only';
-  const { readTool, writeTool, editTool } = createFileTools({ scope, readOnly });
+  const { readTool, writeTool, editTool, applyPatchTool } = createFileTools({ scope, readOnly });
   const { globTool, grepTool } = createSearchTools({ scope });
 
   const tools: ToolDef[] = [];
@@ -92,10 +100,13 @@ export function buildTools(profile: HarnessProfile, options: BuildToolsOptions =
     read: readTool,
     write: writeTool,
     edit: editTool,
+    apply_patch: applyPatchTool,
     glob: globTool,
     grep: grepTool,
     todo: todoTool,
     exports: exportsTool,
+    web_fetch: createWebFetchTool(),
+    web_search: createWebSearchTool(),
     ptc: ptcTool,
     shell: null,
   };
@@ -114,7 +125,7 @@ export function buildTools(profile: HarnessProfile, options: BuildToolsOptions =
     if (tool) tools.push(tool);
   }
 
-  if (tools.length === 0) fail(`profile ${profile.id} 没有可用的工具`);
+  if (tools.length === 0) throw new HarnessError('PROFILE_INVALID', `profile ${profile.id} 没有可用的工具`);
   return tools;
 }
 
@@ -139,10 +150,13 @@ export function toolCatalog(): ToolCatalogEntry[] {
     read: file.readTool,
     write: file.writeTool,
     edit: file.editTool,
+    apply_patch: file.applyPatchTool,
     glob: search.globTool,
     grep: search.grepTool,
     todo: todoTool,
     exports: exportsTool,
+    web_fetch: createWebFetchTool(),
+    web_search: createWebSearchTool(),
     ptc: createPtcTool({ getTools: () => [] }),
     shell: createShellTool(),
   };

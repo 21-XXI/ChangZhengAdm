@@ -2,6 +2,7 @@
   "name": "mini-harness",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "本地编码 agent harness：事件日志内核 + 可启停插件 + 任务图编排 + 可执行验收 + DSH 风格 UI",
   "type": "module",
   "engines": {
@@ -11,7 +12,13 @@
     "start": "node src/cli/main.ts",
     "demo": "node src/cli/main.ts --mock",
     "test": "node --test --test-isolation=none test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "node --check src/plugins/web/app.js && node --check src/plugins/web/renderers.js && node --check desktop/app/main.js && node --check desktop/app/preload.js",
     "build:desktop": "node desktop/tools/build.mjs --no-installer",
     "exports": "node src/plugins/core/tools/exports.ts src"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3"
   }
 }

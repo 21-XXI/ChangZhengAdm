@@ -10,11 +10,17 @@ import type { ToolRegistry } from '../../kernel/tools/registry.ts';
 import { McpClient } from './client.ts';
 import type { McpRegistration } from './registry.ts';
 import { registerMcpTools } from './registry.ts';
-import { StdioTransport } from './transport.ts';
+import { StdioTransport, HttpTransport } from './transport.ts';
 
 export interface McpServerConfig {
   name: string;
-  command: string;
+  /** stdio（默认，用 command）或 http（用 url；MCP streamable HTTP） */
+  type?: 'stdio' | 'http';
+  command?: string;
+  /** http 传输的端点 */
+  url?: string;
+  /** http 传输的额外请求头（例如 Authorization） */
+  headers?: Record<string, string>;
   args?: string[];
   env?: Record<string, string>;
   cwd?: string;
@@ -52,12 +58,21 @@ export function loadMcpConfig(path: string): McpConfigFile {
       if (typeof server.name !== 'string' || !server.name.trim()) {
         throw new HarnessError('MCP_CONFIG_INVALID', `第 ${index + 1} 个服务缺少 name`);
       }
-      if (typeof server.command !== 'string' || !server.command.trim()) {
+      const hasCommand = typeof server.command === 'string' && server.command.trim().length > 0;
+      const hasUrl = typeof server.url === 'string' && server.url.trim().length > 0;
+      const type = server.type === 'http' ? 'http' : server.type === 'stdio' ? 'stdio' : hasUrl ? 'http' : 'stdio';
+      if (type === 'http' && !hasUrl) {
+        throw new HarnessError('MCP_CONFIG_INVALID', `服务 ${server.name} 是 http 传输，必须提供 url`);
+      }
+      if (type === 'stdio' && !hasCommand) {
         throw new HarnessError('MCP_CONFIG_INVALID', `服务 ${server.name} 缺少 command`);
       }
       return {
         name: server.name,
-        command: server.command,
+        type,
+        command: hasCommand ? server.command : undefined,
+        url: hasUrl ? String(server.url).trim() : undefined,
+        headers: server.headers,
         args: Array.isArray(server.args) ? server.args.map(String) : [],
         env: server.env,
         cwd: server.cwd,
@@ -90,12 +105,18 @@ export async function connectMcpServers(
   const connections: McpConnection[] = [];
 
   for (const server of config.servers) {
-    const transport = new StdioTransport({
-      command: server.command,
-      args: server.args,
-      env: server.env,
-      cwd: server.cwd ?? options.cwd,
-    });
+    const transport = server.type === 'http'
+      ? new HttpTransport({
+          url: server.url!,
+          headers: server.headers,
+          timeoutMs: server.timeoutMs,
+        })
+      : new StdioTransport({
+          command: server.command!,
+          args: server.args,
+          env: server.env,
+          cwd: server.cwd ?? options.cwd,
+        });
     const client = new McpClient(server.name, transport);
 
     try {

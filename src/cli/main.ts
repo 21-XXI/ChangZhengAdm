@@ -12,6 +12,7 @@ import type { Interface as ReadlineInterface } from 'node:readline';
 import { Agent } from '../kernel/agent.ts';
 import type { ApprovalHandler } from '../kernel/approvals.ts';
 import { createApprovalHooks } from '../kernel/approvals.ts';
+import { AllowlistStore, deriveAllowMatch } from '../kernel/allowlist.ts';
 import { createPermissionHooks } from '../kernel/permissions.ts';
 import { readSessionSettings } from '../kernel/settings.ts';
 import type { SessionSettings } from '../kernel/settings.ts';
@@ -23,6 +24,8 @@ import { connectMcpServers, loadMcpConfig } from '../plugins/mcp/config.ts';
 import type { McpConnection } from '../plugins/mcp/config.ts';
 import type { McpToolInfo } from '../plugins/mcp/registry.ts';
 import { buildSystemPrompt } from '../kernel/prompt/sections.ts';
+import type { PromptSection } from '../kernel/prompt/sections.ts';
+import { readProjectInstructions } from '../kernel/prompt/project.ts';
 import { repairSession } from '../kernel/repair.ts';
 import { SandboxManager } from '../plugins/core/sandbox/manager.ts';
 import type { SandboxMode, SandboxPolicy } from '../plugins/core/sandbox/types.ts';
@@ -33,6 +36,7 @@ import type { ToolResult } from '../kernel/tools/pipeline.ts';
 import { ToolRegistry } from '../kernel/tools/registry.ts';
 import { TokenMeter } from '../kernel/tokens.ts';
 import { PluginHost } from '../kernel/plugin/host.ts';
+import { emitPluginEvent } from '../kernel/plugin/context.ts';
 import { loadPluginEntries, loadPluginManifests } from '../kernel/plugin/manifest.ts';
 import type { WebServer, WebServerOptions } from '../plugins/web/server.ts';
 import type { HarnessProfile } from '../plugins/core/presets/profile.ts';
@@ -131,10 +135,8 @@ function printHelp(): void {
                             （默认 workspace-write；没有可用后端时 shell 会被拒绝）
   --serve                   启动本地 Web UI（浏览器打开），而不是 REPL
   --port <n>                Web UI 端口，默认自动分配
-  --profile <path>          profile 文件（JSON：模型、工具菜单、读写边界、验收）
-  --profile-id <id>         使用文件中某个 profile
   --plan "<目标>"            计划器产出任务图，写到 .harness/<graph-id>.json
-  --run <graph.json>        串行执行任务图（每节点带 profile 与验收，失败回灌重试）
+  --run <graph.json>        串行执行任务图（每节点带角色与验收，失败回灌重试）
   --baseline                跑完 --run 后再跑一次单 agent 基线并对照
   --bench                   多任务采样：编排 vs 基线，输出中位数与离散度
   --bench-tasks <file>      自定义任务集（{"tasks":[{"id","brief"}]}）
@@ -301,18 +303,24 @@ interface ApprovalState {
   resolveAnswer: ((answer: string) => void) | null;
 }
 
-/** 交互式审批：y = 本次允许（只一次），其余 = 拒绝。 */
-function createRlApproval(state: ApprovalState, rl: ReadlineInterface): ApprovalHandler {
+/** 交互式审批：y = 本次允许，a = 总是允许（写白名单），其余 = 拒绝。 */
+function createRlApproval(
+  state: ApprovalState,
+  rl: ReadlineInterface,
+  onAlways?: (request: { tool: string; args: Record<string, unknown> }) => void,
+): ApprovalHandler {
   return async (request) => {
     if (!process.stdin.isTTY) return 'unavailable';
     state.awaiting = true;
     const answer = await new Promise<string>((resolveAnswer) => {
       state.resolveAnswer = resolveAnswer;
-      rl.question(`\n⚠ 需要批准 · ${request.displayReason}\n  允许执行？[y/N] `, resolveAnswer);
+      rl.question(`\n⚠ 需要批准 · ${request.displayReason}\n  [y=本次 / a=总是允许 / N=拒绝] `, resolveAnswer);
     });
     state.awaiting = false;
     state.resolveAnswer = null;
-    return answer.trim().toLowerCase().startsWith('y') ? 'allowed-once' : 'rejected';
+    const trimmed = answer.trim().toLowerCase();
+    if (trimmed.startsWith('a') && onAlways) onAlways({ tool: request.tool, args: request.args });
+    return trimmed.startsWith('y') || trimmed.startsWith('a') ? 'allowed-once' : 'rejected';
   };
 }
 
@@ -335,12 +343,32 @@ async function main(): Promise<void> {
       importErrors.set(manifest.id, error instanceof Error ? error.message : String(error));
     },
   });
+  // 插件配置注入：记忆插件需要知道工作区（它的配置不是静态值）
+  for (const entry of pluginEntries) {
+    if (entry.manifest.id === 'memory') {
+      entry.manifest.config = {
+        ...(entry.manifest.config ?? {}),
+        cwd: options.cwd,
+        model: options.model,
+        sandbox: options.sandboxMode,
+      };
+    }
+  }
   const pluginHost = new PluginHost({
     plugins: pluginEntries,
     continueOnError: true,
     logger: (message) => console.log(message),
   });
   await pluginHost.load();
+  /** 插件总线：会话/运行/审批事件只读转发，插件不得新增 session event type */
+  const emitPlugin = (type: string, data: unknown): void => emitPluginEvent(pluginHost.state, type, data);
+  /** 记忆插件能力（未启用时为空） */
+  const memoryCapsule = pluginHost.service<(query: string, signature?: string) => string>('memory.capsule');
+  const memoryTools = pluginHost.service<ToolDef[]>('memory.tools') ?? [];
+  /** 门控策略在运行期的两个应用点（提示词段 / 各模式 agent 配置） */
+  const memoryPolicySections = pluginHost.service<() => PromptSection[]>('memory.policy.sections');
+  const memorySpecFor = pluginHost.service<(sessionId: string) => { policyId: string; explored: boolean; spec: { promptSections?: Array<{ name: string; text: string; order?: number }> } }>('memory.policy.specFor');
+  const applyAgentFor = pluginHost.service<(sessionId: string, mode: string, profile: HarnessProfile) => HarnessProfile>('memory.policy.applyAgentFor');
   const pluginStatus = () => [
     ...[...importErrors.entries()].map(([id, error]) => ({ id, state: 'failed' as const, error })),
     ...pluginHost.status(),
@@ -436,21 +464,33 @@ async function main(): Promise<void> {
   const sandboxStatus = await sandbox.status();
   const sandboxPolicy: SandboxPolicy = { mode: options.sandboxMode, workspaceRoot: options.cwd };
 
-  // 工具集按 profile 组装一次；MCP 工具注册在独立表里，会话表在创建时合并，
-  // 这样同一进程里不同模式的会话可以有不同的菜单（PTC 模式才多一个 ptc 工具）。
-  // 没有显式 profile 时，默认角色就是内建实现者：所有模式共用这一套工具/边界。
+  // 工具集按 profile 组装；但策略补丁不在这里合并 —— 灰度要求按会话选策略，
+  // 所以 agent 配置补丁在会话创建时（profileFor）应用，工具表也按会话重建。
   const defaultProfile = agentStore.profile(options.mode);
   const systemAgent = agentStore.profile('long-horizon');
-  const baseTools: ToolDef[] = toolsBuild(defaultProfile, { sandbox, sandboxPolicy });
+
+  /** 会话级 agent 配置：当前策略 + 该会话的灰度归属 */
+  const profileFor = (sessionId: string, mode: string): HarnessProfile =>
+    applyAgentFor ? applyAgentFor(sessionId, mode, agentStore.profile(mode)) : agentStore.profile(mode);
+  const sandboxPolicyFor = (profile: HarnessProfile): SandboxPolicy => ({
+    mode: profile.sandbox ?? options.sandboxMode,
+    workspaceRoot: options.cwd,
+  });
 
   const mcpRegistry = new ToolRegistry();
 
   /** 建一个会话的工具表：profile 工具 + 当前 MCP 工具 +（PTC 模式）ptc。 */
-  const buildSessionRegistry = (mode: string): ToolRegistry => {
+  const buildSessionRegistry = (mode: string, profile: HarnessProfile = defaultProfile): ToolRegistry => {
     const table = new ToolRegistry();
     const seen = new Set<string>();
-    for (const tool of [...baseTools, ...mcpRegistry.list()]) {
+    const profileTools = toolsBuild(profile, { sandbox, sandboxPolicy: sandboxPolicyFor(profile) });
+    for (const tool of [...profileTools, ...mcpRegistry.list()]) {
       if (seen.has(tool.name)) continue; // MCP 与内置重名时内置优先
+      seen.add(tool.name);
+      table.register(tool);
+    }
+    for (const tool of memoryTools) {
+      if (seen.has(tool.name)) continue;
       seen.add(tool.name);
       table.register(tool);
     }
@@ -496,12 +536,12 @@ async function main(): Promise<void> {
   // 环境事实：探测一次，注入系统提示词；不替模型决定用哪个工具
   const projectEnv = await probeProject({ cwd: options.cwd });
 
-  const toolNamesFor = (mode: string, model: string): string[] => {
+  const toolNamesFor = (mode: string, profile: HarnessProfile): string[] => {
     if (mode === 'long-horizon') {
-      const system = systemAgent;
       return [
-        ...buildTools(system).map((tool) => tool.name),
+        ...buildTools(profile, { sandbox, sandboxPolicy: sandboxPolicyFor(profile) }).map((tool) => tool.name),
         ...mcpInfos.map((info) => info.name),
+        ...memoryTools.map((tool) => tool.name),
         'ask_user',
         'suggest_mcp',
         'task_plan',
@@ -509,7 +549,7 @@ async function main(): Promise<void> {
         'task_status',
       ];
     }
-    return buildSessionRegistry(mode).list().map((tool) => tool.name);
+    return buildSessionRegistry(mode, profile).list().map((tool) => tool.name);
   };
 
   // 系统提示词只在会话开始时写一次：它是稳定前缀，不能每轮重写。
@@ -517,21 +557,48 @@ async function main(): Promise<void> {
   const ensureSystemPrompt = (target: Session): void => {
     if (target.events.some((event) => event.type === 'system/message')) return;
     const mode = modes.parse(target.meta.mode, options.mode);
-    const model = target.meta.model ?? options.model;
+    // 会话级策略：灰度分流在这里发生（同一 sessionId 永远同一侧），并记录归属供归因
+    const selected = memorySpecFor ? memorySpecFor(target.id) : null;
+    // agent 配置补丁同样按会话应用：模型/工具/沙箱/压缩都能随灰度在线变化
+    const profile = profileFor(target.id, mode);
+    const model = profile.model?.model ?? target.meta.model ?? options.model;
+    const policySections: PromptSection[] = selected
+      ? (selected.spec.promptSections ?? []).map((section) => ({
+          name: section.name,
+          order: section.order ?? 90,
+          text: section.text,
+        }))
+      : (memoryPolicySections?.() ?? []);
+    // 项目约定：只在会话创建时读一次，进稳定前缀
+    const projectInstructions = readProjectInstructions(options.cwd);
     target.append('system/message', {
       content: buildSystemPrompt({
         cwd: options.cwd,
         model,
-        toolNames: toolNamesFor(mode, model),
+        toolNames: toolNamesFor(mode, profile),
         sessionCreatedAt: target.meta.createdAt,
         envText: renderProjectEnv(projectEnv),
         // 默认 agent 不注入角色说明；角色由系统提示词/模式段定义
-        extraSections: modes.sections(mode),
+        extraSections: [
+          ...modes.sections(mode),
+          ...(projectInstructions ? [{ name: 'project-instructions', order: 40, text: projectInstructions }] : []),
+          ...policySections,
+        ],
       }),
     });
     target.flush(true);
   };
   ensureSystemPrompt(session);
+  // 记忆插件的事件来源之一：CLI/REPL 会话。Web 会话由 server 转发（同一份 payload）。
+  session.subscribe((event) => {
+    emitPlugin('session:event', {
+      sessionId: session.id,
+      mode: session.meta.mode,
+      model: session.meta.model,
+      type: event.type,
+      data: event.data,
+    });
+  });
 
   let atLineStart = true;
   const write = (text: string) => {
@@ -545,18 +612,37 @@ async function main(): Promise<void> {
   const interactive = options.prompt === undefined && !options.serve && !options.plan && !options.runGraph;
   const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout, terminal: true }) : null;
   const approvalState: ApprovalState = { awaiting: false, resolveAnswer: null };
+  const approvalsStore = new AllowlistStore(join(options.cwd, '.harness', 'approvals.json'));
 
   const hooks = createApprovalHooks({
     policy: options.denyExec ? 'deny' : 'ask',
-    handler: rl ? createRlApproval(approvalState, rl) : undefined,
+    allowlist: approvalsStore,
+    handler: rl
+      ? createRlApproval(approvalState, rl, (request) => {
+          const match = deriveAllowMatch(request.tool, request.args);
+          if (!match) return;
+          try {
+            approvalsStore.add({ tool: request.tool, match, note: 'CLI 总是允许' });
+            write(`  ✓ 已加入白名单：${request.tool} · ${match}\n`);
+          } catch (error) {
+            write(`  ✗ 白名单写入失败：${error instanceof Error ? error.message : String(error)}\n`);
+          }
+        })
+      : undefined,
     onDecision: (request, outcome) => {
       write(`  ${outcome === 'allowed-once' ? '✓ 已允许' : '✗ 已拒绝'}（本次）\n`);
+      emitPlugin('approval:decision', {
+        sessionId: session.id,
+        callId: request.callId,
+        tool: request.tool,
+        outcome,
+      });
     },
   });
 
   externalApproval = async (sandbox) => {
     const decision = await hooks.preExecute(
-      { callId: `external_${Date.now()}`, tool: 'external_agent', displayReason: `启动外部 agent（${sandbox}）`, args: { sandbox } },
+      { callId: `external_${Date.now()}`, name: 'external_agent', arguments: JSON.stringify({ sandbox }) },
       { name: 'external_agent', requiresApproval: true } as any,
     );
     if (decision.kind !== 'allow') throw new HarnessError('EXTERNAL_AGENT_DENIED', `外部 agent 未获批准：${decision.kind === 'deny' ? decision.reason : '需要审批'}`);
@@ -583,7 +669,11 @@ async function main(): Promise<void> {
    */
   const createRunner = (targetSession: Session, ui: RunnerUi, settings: SessionSettings = readSessionSettings(targetSession)): SessionRunner => {
     const mode = modes.parse(targetSession.meta.mode, options.mode);
-    const sessionModel = targetSession.meta.model ?? options.model;
+    // 会话级配置：灰度策略在这里生效（模型/工具/沙箱/压缩/步数）
+    const profile = profileFor(targetSession.id, mode);
+    const sessionModel = profile.model?.model ?? targetSession.meta.model ?? options.model;
+    const sessionSandboxPolicy = sandboxPolicyFor(profile);
+    const sessionCompaction = profile.compaction ? { ...options.compaction, ...profile.compaction } : options.compaction;
     // 权限模式包在审批外面：只读直接拒绝，完全访问自动放行，工作区可写走审批
     const permissionHooks = createPermissionHooks(ui.hooks, () => settings.permission);
     const askTool = createAskUserTool(async (request) => {
@@ -595,11 +685,13 @@ async function main(): Promise<void> {
     if (mode === 'long-horizon') {
       // 长程任务 = 默认系统 agent 对话：普通 Agent 循环 + 三个编排工具。
       // 角色用内建默认角色，不需要用户先配 profile。
-      const system = systemAgent;
       const registry = new ToolRegistry();
-      for (const tool of buildTools(system, { sandbox, sandboxPolicy })) registry.register(tool);
+      for (const tool of buildTools(profile, { sandbox, sandboxPolicy: sessionSandboxPolicy })) registry.register(tool);
       // 配置里连上的 MCP 工具对系统 agent 自动启用：不用先改 profile
       for (const tool of mcpRegistry.list()) {
+        if (!registry.list().some((item) => item.name === tool.name)) registry.register(tool);
+      }
+      for (const tool of memoryTools) {
         if (!registry.list().some((item) => item.name === tool.name)) registry.register(tool);
       }
       registry.register(askTool);
@@ -608,13 +700,13 @@ async function main(): Promise<void> {
         session: targetSession,
         workspace: options.cwd,
         store,
-        agent: () => system,
-        llm: createAdapter(options, system),
+        agent: () => profile,
+        llm: createAdapter(options, profile),
         model: sessionModel,
         env: projectEnv,
         envText: renderProjectEnv(projectEnv),
         createAdapter: (target) => createAdapter(options, target),
-        makeTools: (target) => buildTools(target, { sandbox, sandboxPolicy }),
+        makeTools: (target) => buildTools(target, { sandbox, sandboxPolicy: sessionSandboxPolicy }),
         // 节点里的 shell 走会话审批（DSH 式弹窗/终端 y-N）；无审批通道时自然拒绝
         hooks: permissionHooks,
         reasoningEffort: settings.reasoningEffort,
@@ -628,35 +720,37 @@ async function main(): Promise<void> {
       return new Agent({
         session: targetSession,
         registry,
-        llm: createAdapter(options, system),
+        llm: createAdapter(options, profile),
         model: sessionModel,
-        maxSteps: 120,
+        maxSteps: profile.budget?.maxSteps ?? 120,
         hooks: permissionHooks,
         getReasoningEffort: () => settings.reasoningEffort,
         meter: new TokenMeter(),
-        compaction: options.compaction,
+        compaction: sessionCompaction,
         onCompact: ui.onCompact,
         onText: ui.onText,
         onToolStart: ui.onToolStart,
         onToolResult: ui.onToolResult,
         onReasoning: ui.onReasoning,
+        contextProvider: ({ userMessages }) => memoryCapsule?.(userMessages.join('\n')) || null,
       });
     }
     return new Agent({
       session: targetSession,
-      registry: buildSessionRegistry(mode),
-      llm,
+      registry: buildSessionRegistry(mode, profile),
+      llm: createAdapter(options, profile),
       model: sessionModel,
-      maxSteps: options.maxSteps,
+      maxSteps: profile.budget?.maxSteps ?? options.maxSteps,
       hooks: permissionHooks,
       getReasoningEffort: () => settings.reasoningEffort,
       meter: new TokenMeter(),
-      compaction: options.compaction,
+      compaction: sessionCompaction,
       onCompact: ui.onCompact,
       onText: ui.onText,
       onToolStart: ui.onToolStart,
       onToolResult: ui.onToolResult,
       onReasoning: ui.onReasoning,
+      contextProvider: ({ userMessages }) => memoryCapsule?.(userMessages.join('\n')) || null,
     });
   };
 
@@ -840,6 +934,7 @@ async function main(): Promise<void> {
       onEvent: printEvent,
       onRunUpdate: (current) => runStore.save(current),
     });
+    emitPlugin('run:end', { run });
     const passed = run.nodes.filter((node) => node.status === 'passed').length;
     const unverified = run.nodes.filter((node) => node.status === 'unverified').length;
     const failed = run.nodes.filter((node) => node.status === 'failed').length;
@@ -874,6 +969,7 @@ async function main(): Promise<void> {
         onEvent: printEvent,
         onRunUpdate: (current) => runStore.save(current),
       });
+      emitPlugin('run:end', { run: baseRun });
       const comparison = compareRuns(run, baseRun);
       console.log('\n对照：');
       console.log(`  编排 ${comparison.orchestrated.id}：in ${comparison.orchestrated.inputTokens} / out ${comparison.orchestrated.outputTokens} · 重试 ${comparison.orchestrated.retries}`);
@@ -897,6 +993,8 @@ async function main(): Promise<void> {
       agents: agentStore,
       pluginRoot: appRoot,
       pluginStatus,
+      pluginEvents: emitPlugin,
+      pluginRoutes: () => pluginHost.state.routes,
       agentBackends: () => agentRouter?.list(options.cwd) ?? [],
       approvalPolicy: options.denyExec ? 'deny' : 'ask',
       port: options.port,
@@ -908,7 +1006,6 @@ async function main(): Promise<void> {
           llm,
           model: options.model,
           agent: systemAgent,
-          runExternal,
           env: projectEnv,
           signal: new AbortController().signal,
         });

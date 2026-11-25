@@ -330,6 +330,12 @@ export default {
       };
     });
 
+    // 会话级 agent 配置：灰度补丁必须在建 runner 时应用，否则只有 prompt 段在线生效
+    ctx.provide('memory.policy.applyAgentFor', (sessionId: string, mode: string, profile: Record<string, unknown>) => {
+      const selected = policies.selectPolicy(sessionId);
+      return applyAgentPatch(profile, selected.policy.spec.agentPatches?.[mode]);
+    });
+
     /* ------------------------------ 只读 API ------------------------------ */
 
     ctx.web.route({

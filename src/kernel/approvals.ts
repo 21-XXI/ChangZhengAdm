@@ -8,6 +8,7 @@
  */
 
 import type { ToolHooks } from './tools/pipeline.ts';
+import type { AllowRule } from './allowlist.ts';
 
 export type ApprovalPolicy = 'ask' | 'deny';
 export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';
@@ -21,10 +22,16 @@ export interface ApprovalRequest {
 
 export type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalOutcome>;
 
+export interface AllowlistLike {
+  match(tool: string, args: Record<string, unknown>): AllowRule | null;
+}
+
 export interface ApprovalOptions {
   policy?: ApprovalPolicy;
   handler?: ApprovalHandler;
   onDecision?: (request: ApprovalRequest, outcome: ApprovalOutcome) => void;
+  /** 用户显式加入白名单的规则：命中就直接放行，不弹审批 */
+  allowlist?: AllowlistLike;
 }
 
 /** 从工具参数里挑一句给人看的话，别把整坨 JSON 拍到用户脸上。 */
@@ -41,16 +48,20 @@ export function createApprovalHooks(options: ApprovalOptions = {}): ToolHooks {
     async preExecute(call, tool) {
       if (!tool.requiresApproval) return { kind: 'allow' };
 
-      if (policy === 'deny') {
-        return { kind: 'deny', reason: '当前策略禁止执行需要批准的操作（--deny-exec）' };
-      }
-
       let args: Record<string, unknown> = {};
       try {
         args = JSON.parse(call.arguments || '{}');
       } catch {
         // 参数坏掉时仍要问人，但不影响展示
       }
+
+      // --deny-exec 是显式更强的意图：即使有白名单也不放行
+      if (policy === 'deny') {
+        return { kind: 'deny', reason: '当前策略禁止执行需要批准的操作（--deny-exec）' };
+      }
+
+      // 白名单只跳过审批，不放宽 scope / 沙箱
+      if (options.allowlist?.match(tool.name, args)) return { kind: 'allow' };
 
       const request: ApprovalRequest = {
         callId: call.callId,

@@ -1023,11 +1023,19 @@ test('插件：灰度服务的会话级 specFor 与转正/回滚路由', async (
   memoryPlugin.setup(ctx as never, { cwd: dir, model: 'mock', extract: 'rules' });
   const gate = ctx.service('memory.gate') as any;
   const specFor = ctx.service('memory.policy.specFor') as (sessionId: string) => { policyId: string; explored: boolean; spec: { promptSections?: Array<{ name: string }> } };
+  const applyAgentFor = ctx.service('memory.policy.applyAgentFor') as (
+    sessionId: string,
+    mode: string,
+    profile: Record<string, unknown>,
+  ) => Record<string, unknown>;
 
   const candidate = gate.create({
     title: '灰度补丁',
     why: '验证分流',
-    specPatch: { promptSections: [{ name: 'policy.canary', text: '# 灰度提示' }] },
+    specPatch: {
+      promptSections: [{ name: 'policy.canary', text: '# 灰度提示' }],
+      agentPatches: { standard: { model: { provider: 'mock', model: 'canary-model' }, tools: { include: ['read'] } } },
+    },
   });
   gate.evaluate(candidate.candidateId, trialSet(25, 0.3));
   gate.approve(candidate.candidateId, 'tester', { canary: true, ratio: 0.5 });
@@ -1039,6 +1047,14 @@ test('插件：灰度服务的会话级 specFor 与转正/回滚路由', async (
   assert.equal(exploredSpec.explored, true);
   assert.equal(exploredSpec.spec.promptSections?.[0].name, 'policy.canary');
   assert.equal(specFor(stable).explored, false);
+
+  const baseProfile = { model: { provider: 'mock', model: 'base-model' }, tools: { include: ['read', 'shell'] } };
+  const exploredProfile = applyAgentFor(explore, 'standard', baseProfile) as { model: { model: string }; tools: { include: string[] } };
+  assert.equal(exploredProfile.model.model, 'canary-model', '灰度会话要用补丁后的模型');
+  assert.deepEqual(exploredProfile.tools.include, ['read'], '灰度会话要用补丁后的工具菜单');
+  const stableProfile = applyAgentFor(stable, 'standard', baseProfile) as { model: { model: string } };
+  assert.equal(stableProfile.model.model, 'base-model');
+  assert.equal(baseProfile.model.model, 'base-model', '补丁不能改到基础配置本身');
 
   const policyRoute = routes.find((item) => item.path === '/api/policy' && item.method === 'GET');
   assert.ok(policyRoute, '应注册 GET /api/policy');

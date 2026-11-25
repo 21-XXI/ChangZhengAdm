@@ -282,6 +282,8 @@ export class PolicyStore {
   }
 
   private recordAssignment(sessionId: string, policyId: string): void {
+    // 同一会话可能被多处查询（系统提示词、runner、UI）；归属只记一次
+    if (this.assignments.get(sessionId) === policyId) return;
     this.assignments.set(sessionId, policyId);
     this.appendLine(join(this.root, 'policies', 'assignments.jsonl'), {
       sessionId,

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApprovalHooks } from '../src/kernel/approvals.ts';
+import { AllowlistStore, deriveAllowMatch, ruleMatches } from '../src/kernel/allowlist.ts';
 import { createPermissionHooks } from '../src/kernel/permissions.ts';
 import type { PermissionMode } from '../src/kernel/settings.ts';
 import type { ToolCallInput, ToolContext } from '../src/kernel/tools/pipeline.ts';
@@ -112,5 +115,64 @@ test('不需要批准的工具不会被拦', async () => {
   const result = await runTool(readTool, call('read', { path: 'a.txt' }), context(), hooks);
   assert.equal(result.isError, false);
   assert.equal(asked, 0);
+});
+
+/* ------------------------------- 审批白名单 ------------------------------- */
+
+function tempAllowlist(): AllowlistStore {
+  const dir = mkdtempSync(join(process.cwd(), '.harness', 'allow-'));
+  return new AllowlistStore(join(dir, 'approvals.json'));
+}
+
+test('白名单：前缀命中直接放行；未命中仍问；--deny-exec 压过白名单', async () => {
+  const store = tempAllowlist();
+  store.add({ tool: 'shell', match: 'pnpm test' });
+
+  let asked = 0;
+  const hooks = createApprovalHooks({
+    allowlist: store,
+    handler: async () => {
+      asked++;
+      return 'rejected';
+    },
+  });
+  const allowed = await runTool(shellTool, call('shell', { command: 'pnpm test --watch' }), context(), hooks);
+  assert.equal(allowed.isError, false);
+  assert.equal(asked, 0, '白名单命中不应弹审批');
+
+  const other = await runTool(shellTool, call('shell', { command: 'rm -rf dist' }), context(), hooks);
+  assert.equal(other.isError, true);
+  assert.equal(asked, 1, '不命中的命令仍要问');
+
+  const denyHooks = createApprovalHooks({
+    policy: 'deny',
+    allowlist: store,
+    handler: async () => 'allowed-once',
+  });
+  const denied = await runTool(shellTool, call('shell', { command: 'pnpm test' }), context(), denyHooks);
+  assert.equal(denied.isError, true, '--deny-exec 不能被白名单绕过');
+  assert.match(denied.content, /TOOL_DENIED/);
+});
+
+test('白名单存储：去重、持久化、删除；路径规则精确匹配', () => {
+  const store = tempAllowlist();
+  const rule = store.add({ tool: 'shell', match: 'ls -la' });
+  assert.equal(store.add({ tool: 'shell', match: 'ls -la' }).id, rule.id, '重复规则不重复入库');
+  store.add({ tool: 'write', match: 'src/a.ts' });
+
+  const reopened = new AllowlistStore(store.file);
+  assert.equal(reopened.list().length, 2, '重新打开仍在');
+  assert.ok(reopened.match('shell', { command: 'ls -la' }));
+  assert.equal(reopened.match('shell', { command: 'ls' }), null);
+  assert.ok(reopened.match('write', { path: 'src/a.ts' }));
+
+  assert.equal(reopened.remove(rule.id), true);
+  assert.equal(reopened.remove(rule.id), false);
+  assert.equal(new AllowlistStore(store.file).list().length, 1);
+
+  assert.equal(deriveAllowMatch('shell', { command: 'git status' }), 'git status');
+  assert.equal(deriveAllowMatch('read', { path: 'a.ts' }), 'a.ts');
+  assert.equal(deriveAllowMatch('todo', {}), null);
+  assert.equal(ruleMatches({ tool: 'shell', match: 'pnpm test' }, 'shell', { command: 'pnpm testing' }), false, '前缀必须在空格处断开');
 });
 

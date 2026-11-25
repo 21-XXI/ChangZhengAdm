@@ -1,6 +1,6 @@
 # 记忆与自我迭代：事件记忆库 + RL 门控
 
-> 状态：**P0–P4 已实现**（251 测试全绿）。取代此前的 `profiles.json` 时代记忆概念。
+> 状态：**P0–P4 已实现**（268 测试全绿）。取代此前的 `profiles.json` 时代记忆概念。
 
 ## 0. 一句话
 
@@ -264,7 +264,7 @@ hard_floor 无回归
 | 裁决 | `evaluateCanary`：n<10 warmup；Δr 下界 < −0.1 或硬伤率 +25% → rollback；n≥20 且下界>0 → promote；否则 keep |
 | 自动 | 每条 Episode 观察一次；rollback 清灰度、指针不动；promote 移动指针 + 写成就（`achievements/*.json`） |
 | 手动 | `GET /api/policy`、`POST /api/policy/promote-canary`、`POST /api/policy/rollback-canary`；UI 灰度区（转正/回滚）与候选「灰度 20%」按钮 |
-| 应用面 | 灰度只在线影响 **prompt 段**（会话级 `specFor`）；agent 配置补丁仍在进程启动时应用（需重启），这是有意的边界 |
+| 应用面 | 灰度按会话应用 **prompt 段 + agent 配置补丁**（模型/工具菜单/沙箱/压缩/步数），建 runner 时生效，不需要重启；长程模式的系统 agent 同样按会话取补丁 |
 | 测试 | 探索比例与稳定性、裁决四态、自动回滚/转正、`specFor` 分流、路由；HTTP 冒烟验证 current 不动 → 转正后移动 + 成就 |
 
 P4 的口径：

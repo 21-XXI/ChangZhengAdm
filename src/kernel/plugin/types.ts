@@ -94,7 +94,7 @@ export interface PluginContext {
 export interface HarnessPlugin {
   id: string;
   version?: string;
-  setup(ctx: PluginContext, config: Record<string, unknown>): void | Promise<void>;
+  setup(ctx: PluginContext, config?: Record<string, unknown>): void | Promise<void>;
 }
 
 export interface PluginEntry {

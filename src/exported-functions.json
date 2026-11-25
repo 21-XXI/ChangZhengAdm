@@ -6,6 +6,10 @@
   ],
   "cli/main.ts": [],
   "kernel/agent.ts": [],
+  "kernel/allowlist.ts": [
+    "deriveAllowMatch",
+    "ruleMatches"
+  ],
   "kernel/approvals.ts": [
     "createApprovalHooks",
     "describeCall"
@@ -54,6 +58,9 @@
   "kernel/plugin/types.ts": [],
   "kernel/prompt/context.ts": [
     "renderTurnContext"
+  ],
+  "kernel/prompt/project.ts": [
+    "readProjectInstructions"
   ],
   "kernel/prompt/sections.ts": [
     "assemblePrompt",
@@ -104,6 +111,21 @@
     "workspaceFromEnv",
     "workspaceHome"
   ],
+  "plugins/agent-router/adapter.ts": [
+    "backendsPath",
+    "loadBackends"
+  ],
+  "plugins/agent-router/index.ts": [],
+  "plugins/core/agents/defaults.ts": [
+    "defaultAgent",
+    "defaultAgents",
+    "provider"
+  ],
+  "plugins/core/agents/index.ts": [],
+  "plugins/core/agents/store.ts": [
+    "agentsPath"
+  ],
+  "plugins/core/agents/types.ts": [],
   "plugins/core/ask/ask.ts": [
     "createAskUserTool"
   ],
@@ -123,19 +145,10 @@
   "plugins/core/llm/openai.ts": [
     "toOpenAiMessages"
   ],
-  "plugins/core/presets/defaults.ts": [
-    "builtinRoleProfiles",
-    "mergeRoleProfiles",
-    "systemAgentProfile"
-  ],
-  "plugins/core/presets/index.ts": [],
   "plugins/core/presets/profile.ts": [
     "buildTools",
     "estimateToolSchemaChars",
-    "findProfile",
-    "loadProfiles",
-    "toolCatalog",
-    "validateProfiles"
+    "toolCatalog"
   ],
   "plugins/core/sandbox/backends.ts": [
     "buildBwrapArgv",
@@ -175,6 +188,12 @@
   "plugins/core/tools/todo.ts": [
     "readTodoBoard"
   ],
+  "plugins/core/tools/web.ts": [
+    "assertPublicUrl",
+    "createWebFetchTool",
+    "createWebSearchTool",
+    "isPrivateAddress"
+  ],
   "plugins/mcp/catalog.ts": [
     "describeMcpSelection",
     "matchMcpTools",
@@ -200,6 +219,59 @@
     "suggestionConfig"
   ],
   "plugins/mcp/transport.ts": [],
+  "plugins/memory/artifacts.ts": [
+    "artifactEntryUrl",
+    "installToolArtifact",
+    "runContractTests",
+    "validateToolArtifact",
+    "writeToolArtifact"
+  ],
+  "plugins/memory/capsule.ts": [
+    "buildCapsule"
+  ],
+  "plugins/memory/episode.ts": [
+    "absorbSessionEvent",
+    "buildRunEpisodes",
+    "buildTurnEpisode",
+    "createTurnState",
+    "signatureOf"
+  ],
+  "plugins/memory/generate.ts": [
+    "failureClusters",
+    "generatePromptCandidates",
+    "generatePromptCandidatesWithModel",
+    "generateToolCandidate"
+  ],
+  "plugins/memory/index.ts": [],
+  "plugins/memory/lesson-store.ts": [],
+  "plugins/memory/lessons.ts": [
+    "appliesToFromFiles",
+    "extractLessonsFromEpisode",
+    "extractLessonsWithModel",
+    "lessonMatchesQuery",
+    "scoreLesson",
+    "signatureOfTask"
+  ],
+  "plugins/memory/policies.ts": [
+    "applyAgentPatch",
+    "bootstrapDiffLowerBound",
+    "bootstrapLowerBound",
+    "evaluateCanary",
+    "evaluateTrials",
+    "shouldExplore",
+    "validateSpecPatch"
+  ],
+  "plugins/memory/policy-store.ts": [],
+  "plugins/memory/reward.ts": [
+    "computeReward",
+    "normalizeRatio",
+    "rewardForOutcome"
+  ],
+  "plugins/memory/store.ts": [],
+  "plugins/memory/tools.ts": [
+    "createMemoryTools"
+  ],
+  "plugins/memory/types.ts": [],
   "plugins/mode-long-horizon/index.ts": [],
   "plugins/mode-ptc/index.ts": [],
   "plugins/web/index.ts": [],
@@ -239,10 +311,6 @@
     "planGraph",
     "shouldSingleNode",
     "validateTaskGraph"
-  ],
-  "plugins/workflow/orchestrator/schedule.ts": [
-    "hasWriteConflict",
-    "planWaves"
   ],
   "plugins/workflow/orchestrator/store.ts": [],
   "plugins/workflow/orchestrator/tasks.ts": [

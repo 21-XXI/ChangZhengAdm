@@ -18,6 +18,7 @@
 | `agent-router` | Codex / DSH / 自定义 CLI agent |
 | `mode-ptc` | PTC 模式 |
 | `mode-long-horizon` | 长程模式 |
+| `memory` | 事件记忆库：Episode / Lesson / Capsule / 门控、自动候选、工具插件生成、灰度与自动回滚（[memory-rl.md](memory-rl.md)） |
 
 ## 插件 API
 
@@ -51,6 +52,7 @@ export default {
 - 加载状态：`loaded` / `failed` / `disabled` / `unknown`
 - 创建插件：service / tool / mode
 - 编辑工作区插件入口
+- 卸载工作区插件（删目录 + 清单条目；内置/基础插件拒绝）
 - 错误原文
 
 ## 创建插件

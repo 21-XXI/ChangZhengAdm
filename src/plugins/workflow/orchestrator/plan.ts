@@ -85,7 +85,7 @@ function validateRole(raw: unknown, nodeId: string): RoleSpec {
   if (!Array.isArray(role.tools) || role.tools.length === 0) {
     throw new Error(`节点 ${nodeId} 的 role.tools 至少要有一个工具`);
   }
-  const tools = [...new Set(role.tools.map((tool) => (tool === 'pwsh' || tool === 'bash' ? 'shell' : tool)))];
+  const tools = [...new Set((role.tools as string[]).map((tool) => (tool === 'pwsh' || tool === 'bash' ? 'shell' : tool)))];
   for (const tool of tools) {
     if (!TOOL_IDS.includes(tool as ToolId)) {
       throw new Error(`节点 ${nodeId} 的 role 引用了未知工具 "${String(tool)}"`);
@@ -247,7 +247,7 @@ export function validateTaskGraph(input: unknown, agentOrKnown: HarnessProfile |
   if (!graph || typeof graph !== 'object') throw new Error('任务图必须是对象');
   const migrated = Array.isArray(graph.nodes)
     ? graph.nodes.map((node) => {
-        const raw = node as Record<string, unknown>;
+        const raw = node as unknown as Record<string, unknown>;
         // 旧图只有 profile：迁移成节点 role，profile 名只作显示名。
         if (!raw.role && typeof raw.profile === 'string' && raw.profile) {
           return { ...raw, role: roleFromAgent(agent, raw.profile) };
@@ -318,7 +318,7 @@ export async function planGraph(options: PlanOptions): Promise<PlanResult> {
       {
         nodes: Array.isArray(parsed.nodes)
           ? parsed.nodes.map((node) => {
-              const raw = node as Record<string, unknown>;
+              const raw = node as unknown as Record<string, unknown>;
               if (!raw.role && typeof raw.profile === 'string' && raw.profile) {
                 return { ...raw, role: roleFromAgent(agent, raw.profile) };
               }

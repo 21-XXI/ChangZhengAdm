@@ -1,5 +1,5 @@
 {
-  "$schema": "放置位置：<项目>/.harness/mcp.json，或启动时用 --mcp <path> 指定",
+  "$schema": "放置位置：<项目>/.harness/mcp.json，或启动时用 --mcp <path> 指定；type=stdio 用 command，type=http 用 url",
   "servers": [
     {
       "name": "filesystem",
@@ -16,6 +16,14 @@
       "prefix": "git",
       "approval": false,
       "concurrencySafe": true
+    },
+    {
+      "name": "remote-example",
+      "type": "http",
+      "url": "http://127.0.0.1:8931/mcp",
+      "headers": { "authorization": "Bearer ${MCP_TOKEN}" },
+      "prefix": "remote",
+      "timeoutMs": 60000
     }
   ]
 }

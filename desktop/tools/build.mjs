@@ -170,9 +170,7 @@ async function main() {
   mkdirSync(assetsOut, { recursive: true });
   const iconPng = mustExist(join(repoRoot, 'resource', 'icon', 'icon_512.png'), '图标');
   const titlePng = mustExist(join(repoRoot, 'resource', '标题.png'), '标题图');
-  const backgroundPng = existsSync(join(repoRoot, 'resource', 'background.png'))
-    ? join(repoRoot, 'resource', 'background.png')
-    : mustExist(join(repoRoot, 'resource', 'backround.png'), '背景图');
+  const backgroundPng = mustExist(join(repoRoot, 'resource', 'background.png'), '背景图');
   copyFileSync(iconPng, join(assetsOut, 'icon.png'));
   copyFileSync(titlePng, join(assetsOut, 'title.png'));
   copyFileSync(backgroundPng, join(assetsOut, 'background.png'));

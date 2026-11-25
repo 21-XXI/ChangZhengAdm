@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { MockAdapter } from '../src/plugins/core/llm/mock.ts';
@@ -18,6 +19,41 @@ import { WebServer as Server } from '../src/plugins/web/server.ts';
 const root = join(process.cwd(), '.harness', 'test-web');
 mkdirSync(root, { recursive: true });
 
+/** 原生 http 请求：fetch 不允许覆盖 Host / Origin，守卫测试只能用底层 */
+function rawRequest(
+  port: number,
+  options: { method?: string; path?: string; host?: string; origin?: string; body?: string } = {},
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const payload = options.body ?? '';
+    const headers: Record<string, string> = {};
+    if (options.host) headers.host = options.host;
+    if (options.origin) headers.origin = options.origin;
+    if (payload) {
+      headers['content-type'] = 'application/json';
+      headers['content-length'] = String(Buffer.byteLength(payload));
+    }
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        method: options.method ?? 'GET',
+        path: options.path ?? '/',
+        headers,
+      },
+      (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { text += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text }));
+      },
+    );
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
 interface SseEvent {
   event: string;
   data: any;
@@ -29,10 +65,12 @@ function startServer(
     requiresApproval?: boolean;
     runGraph?: any;
     planBrief?: any;
-    knownProfiles?: string[] | (() => string[]);
     responder?: (req: LlmRequest) => StreamChunk[];
     pluginRoot?: string;
     pluginsConfigPath?: string;
+    pluginRoutes?: () => Array<{ method: string; path: string; handler: (req: unknown, res: unknown) => void }>;
+    maxBodyBytes?: number;
+    approvalsPath?: string;
     agents?: AgentStore;
   } = {},
 ) {
@@ -67,9 +105,11 @@ function startServer(
     approvalTimeoutMs: 2_000,
     runGraph: options.runGraph,
     planBrief: options.planBrief,
-    knownProfiles: options.knownProfiles ?? ['implement', 'verify'],
     pluginRoot: options.pluginRoot,
     pluginsConfigPath: options.pluginsConfigPath,
+    pluginRoutes: options.pluginRoutes,
+    maxBodyBytes: options.maxBodyBytes,
+    approvalsPath: options.approvalsPath,
     agents: options.agents,
     runtimeFactory: (session, ui) =>
       new Agent({
@@ -405,6 +445,39 @@ test('插件管理：列表读内置清单，开关只写工作区覆盖', async
   }
 });
 
+test('插件卸载：删工作区目录与清单条目，内置插件拒绝', async () => {
+  const dir = mkdtempSync(join(root, 'plugins-uninstall-'));
+  const configPath = join(dir, '.harness', 'plugins.json');
+  const id = `uninstall-test-${Date.now().toString(36)}`;
+  mkdirSync(join(dir, '.harness'), { recursive: true });
+  writeFileSync(
+    configPath,
+    JSON.stringify({ version: 1, plugins: [{ id, entry: `plugins/${id}/index.ts`, enabled: true }] }),
+    'utf8',
+  );
+  const pluginDir = join(process.cwd(), '.harness', 'plugins', id);
+  mkdirSync(pluginDir, { recursive: true });
+  writeFileSync(join(pluginDir, 'index.ts'), `export default { id: '${id}', setup() {} };`, 'utf8');
+
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], { pluginsConfigPath: configPath });
+  const { url } = await server.listen();
+  try {
+    const builtin = await fetch(`${url}/api/plugins/core/uninstall`, { method: 'POST' });
+    assert.equal(builtin.status, 400, '内置插件不能卸载');
+
+    const response = await fetch(`${url}/api/plugins/${id}/uninstall`, { method: 'POST' });
+    assert.equal(response.status, 200);
+    const payload = (await response.json()) as { ok: boolean; removedDir: boolean };
+    assert.equal(payload.ok, true);
+    assert.equal(payload.removedDir, true);
+    assert.equal(existsSync(pluginDir), false, '插件目录应被删除');
+    const written = JSON.parse(readFileSync(configPath, 'utf8')) as { plugins: Array<{ id: string }> };
+    assert.equal(written.plugins.length, 0, '清单条目应被移除');
+  } finally {
+    await server.close();
+  }
+});
+
 test('发消息 → SSE 推流式文本与状态', async () => {
   const { server } = startServer([
     { kind: 'text', delta: '你' },
@@ -568,7 +641,7 @@ test('渲染器插件、样式与单页壳可访问', async () => {
     assert.match(source, /markdown/);
 
     // 单页壳：四个视图共用，顶部导航与视图标签在 app.js 里
-    for (const path of ['/', '/runs', '/editor', '/graph', '/settings']) {
+    for (const path of ['/', '/runs', '/editor', '/graph', '/settings', '/memory']) {
       const page = await fetch(`${url}${path}`);
       assert.equal(page.status, 200, `${path} 应返回单页壳`);
       const html = await page.text();
@@ -579,7 +652,7 @@ test('渲染器插件、样式与单页壳可访问', async () => {
     const appJs = await (await fetch(`${url}/assets/app.js`)).text();
     assert.match(appJs, /运行视图/);
     assert.match(appJs, /任务图/);
-    assert.match(appJs, /配置台/);
+    assert.match(appJs, /Agent 配置/);
     assert.match(appJs, /EventSource/);
 
     const background = await fetch(`${url}/assets/background.png`);
@@ -589,6 +662,121 @@ test('渲染器插件、样式与单页壳可访问', async () => {
     const css = await (await fetch(`${url}/assets/ui.css`)).text();
     assert.match(css, /--mh-accent/);
     assert.match(css, /grid-template-columns/);
+  } finally {
+    await server.close();
+  }
+});
+
+test('插件路由：在 404 之前处理，核心 API 仍优先', async () => {
+  const routes = [
+    {
+      method: 'GET',
+      path: '/api/plugin-ping',
+      handler: (_req: unknown, res: any) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ pong: true }));
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/plugin/:id/ping',
+      handler: (req: any, res: any) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: String(req.url).split('/')[3] }));
+      },
+    },
+  ];
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], { pluginRoutes: () => routes });
+  const { url } = await server.listen();
+  try {
+    const ping = await fetch(`${url}/api/plugin-ping`);
+    assert.equal(ping.status, 200, '插件路由应被处理，而不是落到 404');
+    assert.deepEqual(await ping.json(), { pong: true });
+
+    const param = await fetch(`${url}/api/plugin/abc/ping`);
+    assert.equal(param.status, 200, ':id 段应被匹配');
+    assert.deepEqual(await param.json(), { id: 'abc' });
+
+    const sessions = await fetch(`${url}/api/sessions`);
+    assert.equal(sessions.status, 200, '核心路由不能被插件抢走');
+  } finally {
+    await server.close();
+  }
+});
+
+test('本地守卫：Host 必须是 loopback，跨站 Origin 被拒', async () => {
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }]);
+  const { port } = await server.listen();
+  try {
+    const badHost = await rawRequest(port, { path: '/api/sessions', host: 'evil.example' });
+    assert.equal(badHost.status, 403);
+    assert.match(badHost.body, /Host/);
+
+    const badOrigin = await rawRequest(port, {
+      method: 'POST',
+      path: '/api/sessions',
+      origin: 'http://evil.example',
+      body: '{}',
+    });
+    assert.equal(badOrigin.status, 403);
+    assert.match(badOrigin.body, /Origin/);
+
+    const good = await rawRequest(port, {
+      method: 'POST',
+      path: '/api/sessions',
+      origin: `http://127.0.0.1:${port}`,
+      body: '{}',
+    });
+    assert.equal(good.status, 201, '同源请求必须放行');
+  } finally {
+    await server.close();
+  }
+});
+
+test('请求体上限：超过 maxBodyBytes 返回 413', async () => {
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], { maxBodyBytes: 1024 });
+  const { url } = await server.listen();
+  try {
+    const { id } = (await (await fetch(`${url}/api/sessions`, { method: 'POST' })).json()) as { id: string };
+    const response = await fetch(`${url}/api/sessions/${id}/message`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'x'.repeat(4096) }),
+    });
+    assert.equal(response.status, 413);
+  } finally {
+    await server.close();
+  }
+});
+
+test('审批白名单 API：添加 / 列表 / 删除', async () => {
+  const dir = mkdtempSync(join(root, 'allow-api-'));
+  const approvalsPath = join(dir, 'approvals.json');
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], { approvalsPath });
+  const { url } = await server.listen();
+  try {
+    const empty = (await (await fetch(`${url}/api/approvals`)).json()) as { rules: unknown[] };
+    assert.equal(empty.rules.length, 0);
+
+    const created = await fetch(`${url}/api/approvals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tool: 'shell', match: 'pnpm test', note: 'test' }),
+    });
+    assert.equal(created.status, 201);
+    const createdBody = (await created.json()) as { rule: { id: string }; rules: unknown[] };
+    assert.equal(createdBody.rules.length, 1);
+
+    const listed = (await (await fetch(`${url}/api/approvals`)).json()) as { rules: Array<{ tool: string; match: string }> };
+    assert.equal(listed.rules[0].tool, 'shell');
+    assert.equal(listed.rules[0].match, 'pnpm test');
+
+    const removed = await fetch(`${url}/api/approvals/${createdBody.rule.id}`, { method: 'DELETE' });
+    assert.equal(removed.status, 200);
+    assert.equal(((await removed.json()) as { rules: unknown[] }).rules.length, 0);
+
+    const again = await fetch(`${url}/api/approvals/${createdBody.rule.id}`, { method: 'DELETE' });
+    assert.equal(again.status, 404);
   } finally {
     await server.close();
   }
@@ -873,7 +1061,7 @@ test('任务图：页面、列表、读取、保存、校验', async () => {
     const list = (await (await fetch(`${url}/api/graphs`)).json()) as { graphs: Array<{ path: string }> };
     assert.ok(list.graphs.some((item) => item.path === path), '列表里应出现刚保存的图');
 
-    // 未知 profile 必须被拒
+    // role 引用了未知工具必须被拒
     const invalid = await fetch(`${url}/api/graphs`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -907,7 +1095,7 @@ test('任务图：页面、列表、读取、保存、校验', async () => {
 });
 
 test('任务图：连线允许依赖数组后面的节点，但环/自依赖被拒', async () => {
-  const { server } = startServer([{ kind: 'finish', reason: 'stop' }], { knownProfiles: ['implement'] });
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }]);
   const { url } = await server.listen();
   const path = `.harness/graph_forward_${Date.now().toString(36)}.json`;
   const node = (id: string, dependsOn: string[]) => ({
@@ -984,7 +1172,7 @@ test('任务图：没接计划器时明确拒绝', async () => {
   }
 });
 
-test('配置台：页面、工具目录、环境探测', async () => {
+test('Agent 页：工具目录、环境探测', async () => {
   const { server } = startServer([{ kind: 'finish', reason: 'stop' }]);
   const { url } = await server.listen();
   try {
@@ -1138,7 +1326,7 @@ test('运行视图：SSE 推实时事件，跑完推 run-done（前端不用轮�
   }
 });
 
-test('运行视图：不合法的任务图不启动（未知 profile / 坏 JSON）', async () => {
+test('运行视图：坏 JSON / 缺 path 的任务图不启动', async () => {
   const { server } = startServer([{ kind: 'finish', reason: 'stop' }], {
     runGraph: async () => {
       throw new Error('不应该被调用');
@@ -1191,7 +1379,7 @@ test('运行视图：不合法的任务图不启动（未知 profile / 坏 JSON�
   }
 });
 
-test('任务图保存：不带 path 时落到 .harness/，绝不写进 profiles.json', async () => {
+test('任务图保存：不带 path 时落到 .harness/', async () => {
   const { server } = startServer([{ kind: 'finish', reason: 'stop' }]);
   const { url } = await server.listen();
   try {
@@ -1213,13 +1401,6 @@ test('任务图保存：不带 path 时落到 .harness/，绝不写进 profiles.
       JSON.parse(readFileSync(join(process.cwd(), data.path), 'utf8')).nodes.length,
       1,
     );
-
-    const profileFile = join(process.cwd(), 'profiles.json');
-    if (existsSync(profileFile)) {
-      const parsed = JSON.parse(readFileSync(profileFile, 'utf8')) as { nodes?: unknown; profiles?: unknown };
-      assert.equal(parsed.nodes, undefined, '任务图被误写进了 profiles.json');
-      assert.ok(Array.isArray(parsed.profiles), 'profiles.json 里应该只有 profiles');
-    }
   } finally {
     await server.close();
   }

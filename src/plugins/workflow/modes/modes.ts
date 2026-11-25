@@ -17,7 +17,8 @@
 import type { PromptSection } from '../../../kernel/prompt/sections.ts';
 import { HarnessError } from '../../../kernel/ids.ts';
 
-export type WorkMode = 'standard' | 'long-horizon' | 'ptc';
+/** 内建模式是这三个，但插件可以注册任意 id，所以类型面按 string 处理 */
+export type WorkMode = string;
 
 export interface ModeSpec {
   id: WorkMode;

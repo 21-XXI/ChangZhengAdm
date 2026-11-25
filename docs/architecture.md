@@ -19,6 +19,7 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `loop.ts` / `agent.ts` / `runner.ts` | 单轮循环、流式、工具调用 |
 | `tools/` | 工具注册、pipeline、并发执行 |
 | `prompt/sections.ts` | 稳定系统提示词 |
+| `prompt/project.ts` | 项目约定（`AGENTS.md` / `.harness/instructions.md`）读取与截断 |
 | `workspace.ts` / `scope.ts` / `path.ts` | DSH 式工作区与读写边界 |
 | `approvals.ts` / `permissions.ts` / `settings.ts` | 审批、权限、会话设置 |
 | `compact.ts` / `tokens.ts` | 上下文压力与压缩 |
@@ -82,6 +83,8 @@ desktop/                 Electron 壳（窗口、托盘、设置、启动 harnes
 | `.harness/agent-backends.json` | 外部 agent 命令 |
 | `.harness/plugins.json` | 用户插件 |
 | `.harness/session-prefs.json` | 置顶/重命名 |
+| `.harness/instructions.md` | 项目约定（可选；根 `AGENTS.md` 也读） |
 | `.harness/runs/` | 运行账本 |
 | `.harness/tasks/` | 任务图 |
+| `.harness/memory/` | 事件记忆库：Episode（哈希链 + fsync）、Lesson、策略快照与门控、成就 |
 

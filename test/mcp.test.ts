@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { HarnessError } from '../src/kernel/ids.ts';
 import { McpClient } from '../src/plugins/mcp/client.ts';
@@ -6,7 +9,9 @@ import type { JsonRpcMessage } from '../src/plugins/mcp/protocol.ts';
 import { registerMcpTools } from '../src/plugins/mcp/registry.ts';
 import { matchMcpTools, resolveNodeMcpTools } from '../src/plugins/mcp/catalog.ts';
 import { suggestionConfig, suggestMcpServers } from '../src/plugins/mcp/suggestions.ts';
+import { HttpTransport } from '../src/plugins/mcp/transport.ts';
 import type { Transport } from '../src/plugins/mcp/transport.ts';
+import { loadMcpConfig } from '../src/plugins/mcp/config.ts';
 import { defineTool, ToolRegistry } from '../src/kernel/tools/registry.ts';
 import type { ToolContext } from '../src/kernel/tools/pipeline.ts';
 import { runTool } from '../src/kernel/tools/pipeline.ts';
@@ -236,5 +241,79 @@ test('MCP 按需匹配：浏览器/GitHub 命中，无关任务不塞工具；�
   assert.deepEqual(resolveNodeMcpTools({ ...node, mcpTools: ['db__query'] }, '浏览器测试', infos), ['db__query']);
   assert.deepEqual(resolveNodeMcpTools({ ...node, mcpTools: [] }, '浏览器测试', infos), [], '空数组 = 显式不用');
   assert.deepEqual(resolveNodeMcpTools({ ...node, role: { tools: ['read'], scope: { read: ['**'], write: [] }, mcpTools: ['github__search_issues'] } }, '浏览器测试', infos), ['github__search_issues']);
+});
+
+/* ------------------------------- HTTP 传输 ------------------------------- */
+
+test('HTTP 传输：initialize 拿 session id，tools/list 走 SSE，调用带 session 头', async () => {
+  let sessionSeen: string | null = null;
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      const message = JSON.parse(body || '{}') as JsonRpcMessage & { method?: string; id?: number };
+      const session = req.headers['mcp-session-id'];
+      if (typeof session === 'string') sessionSeen = session;
+      const json = (result: unknown, headers: Record<string, string> = {}) => {
+        res.writeHead(200, { 'content-type': 'application/json', ...headers });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }));
+      };
+      if (message.method === 'initialize') {
+        json({ protocolVersion: '2025-06-18', serverInfo: { name: 'demo', version: '1' } }, { 'mcp-session-id': 'sess-42' });
+        return;
+      }
+      if (message.method === 'notifications/initialized') {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+      if (message.method === 'tools/list') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { tools: [{ name: 'ping', description: 'ping', inputSchema: { type: 'object' } }] } })}\n\n`);
+        res.end();
+        return;
+      }
+      if (message.method === 'tools/call') {
+        json({ content: [{ type: 'text', text: 'pong' }] });
+        return;
+      }
+      json({});
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  const transport = new HttpTransport({ url: `http://127.0.0.1:${port}/mcp`, timeoutMs: 5_000 });
+  const client = new McpClient('http-demo', transport);
+  try {
+    await client.initialize();
+    assert.equal(client.serverInfo.name, 'demo');
+    const tools = await client.listTools();
+    assert.deepEqual(tools.map((tool) => tool.name), ['ping']);
+    const result = await client.callTool('ping', {});
+    assert.equal(result.content, 'pong');
+    assert.equal(sessionSeen, 'sess-42', '后续请求要带 Mcp-Session-Id');
+  } finally {
+    client.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('MCP 配置：http 服务用 url，缺 url 直接拒绝', () => {
+  const dir = mkdtempSync(join(process.cwd(), '.harness', 'test-mcp-'));
+  const file = join(dir, 'mcp.json');
+  writeFileSync(
+    file,
+    JSON.stringify({ servers: [{ name: 'remote', type: 'http', url: 'http://127.0.0.1:8931/mcp', prefix: 'r' }] }),
+    'utf8',
+  );
+  const config = loadMcpConfig(file);
+  assert.equal(config.servers[0].type, 'http');
+  assert.equal(config.servers[0].url, 'http://127.0.0.1:8931/mcp');
+  assert.equal(config.servers[0].prefix, 'r');
+
+  const bad = join(dir, 'bad.json');
+  writeFileSync(bad, JSON.stringify({ servers: [{ name: 'remote', type: 'http' }] }), 'utf8');
+  assert.throws(() => loadMcpConfig(bad), /必须提供 url/);
 });
 

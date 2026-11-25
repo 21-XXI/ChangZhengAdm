@@ -26,6 +26,7 @@ export function createFileTools(options: FileToolOptions = {}): {
   readTool: ToolDef<{ path: string; offset?: number; limit?: number }>;
   writeTool: ToolDef<{ path: string; content: string }>;
   editTool: ToolDef<{ path: string; old_string: string; new_string: string; replace_all?: boolean }>;
+  applyPatchTool: ToolDef<{ edits: Array<{ path: string; old_string: string; new_string: string }> }>;
 } {
   const readOnly = options.readOnly === true;
   const scope = options.scope ?? UNRESTRICTED_SCOPE;
@@ -170,6 +171,68 @@ export function createFileTools(options: FileToolOptions = {}): {
     },
   });
 
-  return { readTool, writeTool, editTool };
+  const applyPatchTool = defineTool<{ edits: Array<{ path: string; old_string: string; new_string: string }> }>({
+    name: 'apply_patch',
+    description:
+      '一次性修改多个文件：每处都是精确字符串替换。全部校验通过（文件存在、原文唯一）才写盘；任何一处失败则一个文件都不改。',
+    parameters: {
+      type: 'object',
+      properties: {
+        edits: {
+          type: 'array',
+          description: '按顺序应用的修改；同一文件可以出现多次',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: '相对工作目录的路径' },
+              old_string: { type: 'string', description: '要被替换的原文（含缩进）' },
+              new_string: { type: 'string', description: '替换后的内容' },
+            },
+            required: ['path', 'old_string', 'new_string'],
+          },
+        },
+      },
+      required: ['edits'],
+    },
+    isConcurrencySafe: () => false,
+    async run(args, ctx) {
+      if (readOnly) throw new HarnessError('SANDBOX_READ_ONLY', '当前处于 read-only 沙箱模式，禁止修改文件');
+      if (!Array.isArray(args.edits) || args.edits.length === 0) {
+        throw new HarnessError('PATCH_INVALID', 'edits 需要非空数组');
+      }
+      if (args.edits.length > 20) throw new HarnessError('PATCH_INVALID', '一次最多 20 处修改');
+
+      const planned = new Map<string, { label: string; content: string }>();
+      for (const [index, edit] of args.edits.entries()) {
+        if (!edit || typeof edit.path !== 'string' || typeof edit.old_string !== 'string' || typeof edit.new_string !== 'string') {
+          throw new HarnessError('PATCH_INVALID', `edits[${index}] 需要 path / old_string / new_string`);
+        }
+        const target = resolveInsideWorkspace(ctx.cwd, edit.path);
+        assertScope(scope, relative(ctx.cwd, target), 'write');
+        if (!existsSync(target)) throw new HarnessError('FILE_NOT_FOUND', `edits[${index}] 文件不存在：${edit.path}`);
+        const entry = planned.get(target) ?? { label: edit.path, content: readFileSync(target, 'utf8') };
+        const count = entry.content.split(edit.old_string).length - 1;
+        if (count === 0) throw new HarnessError('EDIT_NO_MATCH', `edits[${index}] 在 ${entry.label} 里找不到原文`);
+        if (count > 1) {
+          throw new HarnessError('EDIT_AMBIGUOUS', `edits[${index}] 原文在 ${entry.label} 里出现 ${count} 次，请加长上下文`);
+        }
+        entry.content = entry.content.replace(edit.old_string, edit.new_string);
+        planned.set(target, entry);
+      }
+
+      // 全部校验通过后才落盘
+      for (const [target, entry] of planned) writeFileSync(target, entry.content, 'utf8');
+      return {
+        files: [...planned.values()].map((entry) => entry.label),
+        replacements: args.edits.length,
+      };
+    },
+    render(_args, value) {
+      const v = value as { files: string[]; replacements: number };
+      return `已改 ${v.files.length} 个文件（${v.replacements} 处）：${v.files.join('、')}`;
+    },
+  });
+
+  return { readTool, writeTool, editTool, applyPatchTool };
 }
 

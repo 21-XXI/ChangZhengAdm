@@ -309,3 +309,78 @@ test('上下文压力超阈值：先自动压缩，再发本次请求', async ()
   assert.equal(surface[surface.length - 1].content, '好的。');
 });
 
+/* -------------------------------- 模型重试 -------------------------------- */
+
+function scriptedAdapter(scripts: StreamChunk[][]): { adapter: LlmAdapter; calls: () => number } {
+  let calls = 0;
+  return {
+    adapter: {
+      id: 'scripted',
+      async *stream() {
+        const script = scripts[Math.min(calls, scripts.length - 1)];
+        calls += 1;
+        for (const chunk of script) yield chunk;
+      },
+    },
+    calls: () => calls,
+  };
+}
+
+test('模型重试：可重试错误且没有输出时重试，最终成功', async () => {
+  const store = freshStore();
+  const session = Session.create(store, { cwd: process.cwd() });
+  session.append('system/message', { content: 'sys' });
+  const { adapter, calls } = scriptedAdapter([
+    [{ kind: 'finish', reason: 'error', error: { code: 'HTTP_429', message: 'rate limited', retryable: true } }],
+    [{ kind: 'text', delta: '重试成功' }, { kind: 'finish', reason: 'stop' }],
+  ]);
+  const agent = new Agent({
+    session,
+    registry: new ToolRegistry(),
+    llm: adapter,
+    model: 'mock',
+    retry: { attempts: 2, baseDelayMs: 1 },
+  });
+
+  await agent.send('hi');
+  assert.equal(calls(), 2, '应重试一次');
+  const assistant = session.events.filter((event) => event.type === 'assistant/message');
+  assert.equal((assistant[0].data as { message: { content: string } }).message.content, '重试成功');
+});
+
+test('模型重试：不可重试错误 / 已有部分输出时不重试', async () => {
+  const store = freshStore();
+  const fatalSession = Session.create(store, { cwd: process.cwd() });
+  fatalSession.append('system/message', { content: 'sys' });
+  const fatal = scriptedAdapter([
+    [{ kind: 'finish', reason: 'error', error: { code: 'HTTP_401', message: 'bad key', retryable: false } }],
+  ]);
+  const fatalAgent = new Agent({
+    session: fatalSession,
+    registry: new ToolRegistry(),
+    llm: fatal.adapter,
+    model: 'mock',
+    retry: { attempts: 2, baseDelayMs: 1 },
+  });
+  await fatalAgent.send('hi');
+  assert.equal(fatal.calls(), 1, '不可重试错误不能重试');
+
+  const partialSession = Session.create(store, { cwd: process.cwd() });
+  partialSession.append('system/message', { content: 'sys' });
+  const partial = scriptedAdapter([
+    [
+      { kind: 'text', delta: '已经说了一半' },
+      { kind: 'finish', reason: 'error', error: { code: 'STREAM_ERROR', message: 'boom', retryable: true } },
+    ],
+  ]);
+  const partialAgent = new Agent({
+    session: partialSession,
+    registry: new ToolRegistry(),
+    llm: partial.adapter,
+    model: 'mock',
+    retry: { attempts: 2, baseDelayMs: 1 },
+  });
+  await partialAgent.send('hi');
+  assert.equal(partial.calls(), 1, '已经输出过就不能重试，否则会重复');
+});
+
