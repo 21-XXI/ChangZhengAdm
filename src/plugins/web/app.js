@@ -453,7 +453,7 @@ const state = {
   providersDefault: null,
   providersLoading: false,
   externalConsole: { runId: null, text: '', status: 'idle', error: '', es: null, history: null, interactive: false },
-  pty: { available: null, runId: null, text: '', status: 'idle', error: '', es: null, runs: null },
+  pty: { available: null, runId: null, text: '', raw: '', status: 'idle', error: '', es: null, runs: null, term: null, fit: null },
   plugins: [],
   commands: [],
   pluginRoot: '',
@@ -4239,6 +4239,13 @@ async function loadPty() {
   renderMain();
 }
 
+function ptyStripAnsi(text) {
+  return String(text)
+    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b[()][A-Za-z0-9]/g, '');
+}
+
 function attachPtyStream(runId) {
   if (state.pty.es) state.pty.es.close();
   const es = new EventSource(withToken(`/api/external/pty/${runId}/stream`));
@@ -4246,21 +4253,33 @@ function attachPtyStream(runId) {
   es.addEventListener('snapshot', (event) => {
     const data = JSON.parse(event.data);
     if (!data.run) return;
-    state.pty.text = data.run.output || '';
+    state.pty.raw = data.run.output || '';
+    state.pty.text = data.run.text || '';
     state.pty.status = data.run.status;
     state.pty.error = data.run.error || '';
-    const output = document.getElementById('pty-output');
-    if (output) output.textContent = state.pty.text;
+    if (state.pty.term) {
+      state.pty.term.reset();
+      state.pty.term.write(state.pty.raw);
+    } else {
+      const output = document.getElementById('pty-output');
+      if (output) output.textContent = state.pty.text;
+    }
     if (data.run.status !== 'running') finishPtyStream();
   });
   es.addEventListener('data', (event) => {
     const data = JSON.parse(event.data);
-    if (typeof data.data !== 'string') return;
-    state.pty.text += data.data;
-    const output = document.getElementById('pty-output');
-    if (output) {
-      output.textContent += data.data;
-      output.scrollTop = output.scrollHeight;
+    const raw = typeof data.data === 'string' ? data.data : '';
+    const clean = typeof data.text === 'string' ? data.text : ptyStripAnsi(raw);
+    state.pty.raw += raw;
+    state.pty.text += clean;
+    if (state.pty.term) {
+      state.pty.term.write(raw);
+    } else {
+      const output = document.getElementById('pty-output');
+      if (output) {
+        output.textContent = state.pty.text;
+        output.scrollTop = output.scrollHeight;
+      }
     }
   });
   es.addEventListener('status', (event) => {
@@ -4268,7 +4287,7 @@ function attachPtyStream(runId) {
     if (!data.run) return;
     state.pty.status = data.run.status;
     state.pty.error = data.run.error || '';
-    state.pty.text = data.run.output || state.pty.text;
+    state.pty.text = data.run.text || state.pty.text;
     if (data.run.status !== 'running') finishPtyStream();
   });
 }
@@ -4292,6 +4311,11 @@ async function startPty() {
   }
   if (!window.confirm(`以伪终端启动 ${backend}？\n联网：${allowNetwork ? '是' : '否'} · 写工作区：${allowWrite ? '是' : '否'}`)) return;
   try {
+    if (state.pty.term) {
+      state.pty.term.dispose();
+      state.pty.term = null;
+      state.pty.fit = null;
+    }
     const data = await api('/api/external/pty', {
       method: 'POST',
       body: { backend, prompt, allowNetwork, allowWrite, confirm: true, cols: 120, rows: 30 },
@@ -4299,6 +4323,7 @@ async function startPty() {
     const run = data.run;
     state.pty.runId = run.id;
     state.pty.text = '';
+    state.pty.raw = '';
     state.pty.status = run.status;
     state.pty.error = '';
     attachPtyStream(run.id);
@@ -4306,6 +4331,64 @@ async function startPty() {
   } catch (error) {
     toast(error.message, true);
   }
+}
+
+let ptyResizeTimer = null;
+
+function ensurePtyTerminal() {
+  if (!window.Terminal) return null;
+  const container = document.getElementById('pty-terminal');
+  if (!container) return state.pty.term;
+  if (!state.pty.term) {
+    const theme = {
+      background: '#00000000',
+      foreground: '#d8dee9',
+      cursor: '#88c0d0',
+      selectionBackground: '#4c566a66',
+      black: '#3b4252', red: '#bf616a', green: '#a3be8c', yellow: '#ebcb8b',
+      blue: '#81a1c1', magenta: '#b48ead', cyan: '#88c0d0', white: '#e5e9f0',
+    };
+    const term = new window.Terminal({
+      cursorBlink: true,
+      fontSize: 13,
+      fontFamily: 'Consolas, "Cascadia Mono", monospace',
+      allowTransparency: true,
+      theme,
+      scrollback: 5000,
+    });
+    const Fit = window.FitAddon?.FitAddon || window.FitAddon;
+    const fit = Fit ? new Fit() : null;
+    if (fit) term.loadAddon(fit);
+    term.open(container);
+    if (state.pty.raw) term.write(state.pty.raw);
+    try { fit?.fit(); } catch {}
+    term.onData((data) => {
+      if (!state.pty.runId || state.pty.status !== 'running') return;
+      void api(`/api/external/pty/${encodeURIComponent(state.pty.runId)}/input`, {
+        method: 'POST',
+        body: { data },
+      }).catch(() => {});
+    });
+    term.onResize(({ cols, rows }) => {
+      if (!state.pty.runId || state.pty.status !== 'running') return;
+      clearTimeout(ptyResizeTimer);
+      ptyResizeTimer = setTimeout(() => {
+        void api(`/api/external/pty/${encodeURIComponent(state.pty.runId)}/resize`, {
+          method: 'POST',
+          body: { cols, rows },
+        }).catch(() => {});
+      }, 120);
+    });
+    state.pty.term = term;
+    state.pty.fit = fit;
+    setTimeout(() => { try { fit?.fit(); } catch {} }, 30);
+  } else {
+    if (state.pty.term.element && state.pty.term.element.parentElement !== container) {
+      container.append(state.pty.term.element);
+    }
+    setTimeout(() => { try { state.pty.fit?.fit(); } catch {} }, 0);
+  }
+  return state.pty.term;
 }
 
 async function sendPtyInput() {
@@ -4352,6 +4435,7 @@ function ptySection() {
   const network = el('input', { type: 'checkbox', id: 'pty-network', checked: '1' });
   const write = el('input', { type: 'checkbox', id: 'pty-write' });
   const running = state.pty.status === 'running';
+  const terminalAvailable = Boolean(window.Terminal);
   const input = el('input', {
     class: 'question-input',
     id: 'pty-input',
@@ -4363,6 +4447,15 @@ function ptySection() {
       }
     },
   });
+  const terminalBox = el('div', {
+    id: 'pty-terminal',
+    style: 'height:360px;border-radius:8px;overflow:hidden;background:rgba(0,0,0,.28);padding:4px;',
+  });
+  const fallback = el('pre', {
+    id: 'pty-output',
+    class: 'snapshot-diff-col',
+    style: 'max-height:360px;overflow:auto;white-space:pre-wrap;background:rgba(0,0,0,.25);',
+  }, state.pty.text);
   wrap.append(
     el('div', { class: 'form-row' }, select),
     el('div', { class: 'form-row' }, prompt),
@@ -4373,13 +4466,12 @@ function ptySection() {
       el('button', { class: 'send-btn', type: 'button', disabled: running ? 'disabled' : null, onclick: startPty }, '启动终端'),
       el('button', { class: 'ghost-btn', type: 'button', disabled: running ? null : 'disabled', onclick: stopPty }, '停止')),
     el('div', { class: 'hint-line' }, `状态：${state.pty.status}${state.pty.error ? ` · ${state.pty.error}` : ''}`),
-    running ? input : null,
-    el('pre', {
-      id: 'pty-output',
-      class: 'snapshot-diff-col',
-      style: 'max-height:360px;overflow:auto;white-space:pre-wrap;background:rgba(0,0,0,.25);',
-    }, state.pty.text),
+    running && !terminalAvailable ? input : null,
+    terminalAvailable ? terminalBox : fallback,
   );
+  if (terminalAvailable) {
+    setTimeout(() => ensurePtyTerminal(), 0);
+  }
   return wrap;
 }
 

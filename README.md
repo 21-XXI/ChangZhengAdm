@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **331 个测试全绿**
-- 源码约 **24,248 行**（TS 18,821 + 前端 5,427）
-- 测试约 **9,099 行**
+- **332 个测试全绿**
+- 源码约 **24,370 行**（TS 18,851 + 前端 5,519）
+- 测试约 **9,117 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -110,7 +110,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - 设置页可切换 **中文 / English**（localStorage 持久化，覆盖外壳/导航/设置/插件页固定文案）
 - 设置页「供应商」：查看/编辑 `.harness/providers.json`、密钥环境变量状态、按供应商发 live 连接测试
 - 外部 CLI agent：PATH 自动发现 codex/claude，`agent-backends.json` 可覆盖；宿主网络与写工作区分别授权
-- Agent 页「外部 CLI 终端（PTY）」：独立用户插件 `external-console`，可启停；每次启动确认，支持输入/停止；桌面构建会带上 node-pty
+- Agent 页「外部 CLI 终端（PTY）」：独立用户插件 `external-console`，可启停；xterm 渲染、每次启动确认、键盘输入/resize/停止；桌面构建会带上 node-pty 与 xterm
 - Agent 页「外部 CLI 控制台」：应用内启动/流式输出/停止，可选交互式 stdin 与最近运行历史，受 Web token 保护；壳的前置能力
 - 记忆闭环：`POST /api/gate/trials/from-runs`（bench 对照 → trials → 一键评测）、`POST /api/memory/episodes/:id/feedback`（up/down 影响 Capsule 权重）、回滚自动卸载已安装工具插件
 - `--resume-run <runId>`：从 `.harness/runs/<id>.json` 断点续跑，已通过/无需验收节点跳过，保留 artifact 与账本

@@ -61,7 +61,8 @@ test('PTY：逐次确认、联网授权、spawn 参数与输出清洗', () => {
   assert.deepEqual(fake.sizes, [{ cols: 100, rows: 40 }]);
 
   fake.data('\u001b[32mhello\u001b[0m\n');
-  assert.equal(manager.snapshot(run.id)?.output, 'hello\n');
+  assert.equal(manager.snapshot(run.id)?.text, 'hello\n');
+  assert.match(manager.snapshot(run.id)?.output ?? '', /\u001b\[32m/, '原始 ANSI 应保留给 xterm');
   fake.exit(0);
   assert.equal(manager.snapshot(run.id)?.status, 'exited');
   assert.equal(manager.stop(run.id), false);

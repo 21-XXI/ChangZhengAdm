@@ -15,7 +15,10 @@ export interface PtyRun {
   backend: string;
   prompt: string;
   status: PtyStatus;
+  /** 原始 ANSI 输出，供 xterm 渲染 */
   output: string;
+  /** 清洗后的纯文本，供回退面板 */
+  text: string;
   exitCode?: number;
   error?: string;
   cols: number;
@@ -63,6 +66,7 @@ export interface PtyEvent {
   type: 'snapshot' | 'data' | 'status';
   run?: PtyRun;
   data?: string;
+  text?: string;
 }
 
 function stripAnsi(text: string): string {
@@ -123,6 +127,7 @@ export class PtyManager {
       prompt: input.prompt,
       status: 'running',
       output: '',
+      text: '',
       cols,
       rows,
       startedAt: new Date().toISOString(),
@@ -149,12 +154,17 @@ export class PtyManager {
     this.emit(id, { type: 'snapshot', run: { ...run } });
     child.onData((data) => {
       const clean = stripAnsi(data);
-      if (!clean) return;
-      run.output += clean;
+      run.output += data;
       if (run.output.length > this.maxTextChars) {
         run.output = `…（输出已截断）\n${run.output.slice(run.output.length - this.maxTextChars)}`;
       }
-      this.emit(id, { type: 'data', data: clean });
+      if (clean) {
+        run.text += clean;
+        if (run.text.length > this.maxTextChars) {
+          run.text = `…（输出已截断）\n${run.text.slice(run.text.length - this.maxTextChars)}`;
+        }
+      }
+      this.emit(id, { type: 'data', data, text: clean });
     });
     child.onExit(({ exitCode }) => {
       run.status = exitCode === 0 ? 'exited' : 'error';

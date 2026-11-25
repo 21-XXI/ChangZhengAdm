@@ -81,8 +81,9 @@ API（都需要 Web 访问令牌）：
 | POST | `/api/external/pty/:id/resize` | `{cols,rows}` |
 | POST | `/api/external/pty/:id/stop` | 终止 |
 
-- Windows 优先；桌面构建会把 `node-pty`/`node-addon-api` 一并复制到 `resources/harness/node_modules`。
-- 当前输出做 ANSI 清洗，不是完整 xterm 仿真（无光标控制/颜色渲染）；完整终端 UI 留作后续。
+- Windows 优先；桌面构建会把 `node-pty`/`node-addon-api`、`@xterm/xterm`、`@xterm/addon-fit` 一并复制到 `resources/harness/node_modules`。
+- 终端使用 **xterm.js** 渲染原始 ANSI（保留现有壳主题/透明背景），支持键盘输入、复制粘贴、随容器自动 resize；缺少 xterm 时回退到清洗文本 `<pre>`。
+- `PtyRun` 同时保留 `output`（原始 ANSI）与 `text`（清洗文本），HTTP API 不会丢失颜色信息。
 
 ## 安全
 

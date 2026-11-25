@@ -813,6 +813,24 @@ test('health：返回 ok / uptime / 会话数', async () => {
   }
 });
 
+test('静态资源：xterm 可用，页面加载终端脚本', async () => {
+  const { server } = startServer([{ kind: 'finish', reason: 'stop' }]);
+  const { url } = await server.listen();
+  try {
+    const js = await fetch(`${url}/assets/xterm.js`);
+    assert.equal(js.status, 200);
+    assert.ok((await js.text()).length > 1000);
+    const css = await fetch(`${url}/assets/xterm.css`);
+    assert.equal(css.status, 200);
+    const fit = await fetch(`${url}/assets/addon-fit.js`);
+    assert.equal(fit.status, 200);
+    const html = await (await fetch(`${url}/`)).text();
+    assert.ok(html.includes('/assets/xterm.js'));
+  } finally {
+    await server.close();
+  }
+});
+
 test('供应商：列表与连接测试路由；外部后端列表', async () => {
   const calls: Array<{ provider: string; model: string }> = [];
   const { server } = startServer([{ kind: 'finish', reason: 'stop' }], {

@@ -245,6 +245,9 @@ export class WebServer {
   private appHtml: string;
   private appJs: string;
   private i18nJs: string;
+  private xtermJs = '';
+  private xtermCss = '';
+  private xtermFitJs = '';
   private uiCss: string;
   private renderersJs: string;
   private approvalPolicy: ApprovalPolicy;
@@ -264,6 +267,14 @@ export class WebServer {
     this.appHtml = readFileSync(join(import.meta.dirname, 'app.html'), 'utf8');
     this.appJs = readFileSync(join(import.meta.dirname, 'app.js'), 'utf8');
     this.i18nJs = readFileSync(join(import.meta.dirname, 'i18n.js'), 'utf8');
+    try {
+      const root = resolve(import.meta.dirname, '..', '..', '..');
+      this.xtermJs = readFileSync(join(root, 'node_modules', '@xterm', 'xterm', 'lib', 'xterm.js'), 'utf8');
+      this.xtermCss = readFileSync(join(root, 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'), 'utf8');
+      this.xtermFitJs = readFileSync(join(root, 'node_modules', '@xterm', 'addon-fit', 'lib', 'addon-fit.js'), 'utf8');
+    } catch {
+      // 缺少 xterm 时终端回退为文本面板
+    }
     this.uiCss = readFileSync(join(import.meta.dirname, 'ui.css'), 'utf8');
     this.renderersJs = readFileSync(join(import.meta.dirname, 'renderers.js'), 'utf8');
   }
@@ -372,6 +383,18 @@ export class WebServer {
 
       if (req.method === 'GET' && url.pathname === '/assets/i18n.js') {
         return send(res, 200, this.i18nJs, 'application/javascript', NO_STORE);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/assets/xterm.js' && this.xtermJs) {
+        return send(res, 200, this.xtermJs, 'application/javascript', NO_STORE);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/assets/xterm.css' && this.xtermCss) {
+        return send(res, 200, this.xtermCss, 'text/css', NO_STORE);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/assets/addon-fit.js' && this.xtermFitJs) {
+        return send(res, 200, this.xtermFitJs, 'application/javascript', NO_STORE);
       }
 
       if (req.method === 'GET' && url.pathname === '/assets/ui.css') {
