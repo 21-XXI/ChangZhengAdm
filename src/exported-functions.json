@@ -243,6 +243,7 @@
     "artifactEntryUrl",
     "installToolArtifact",
     "runContractTests",
+    "uninstallToolArtifact",
     "validateToolArtifact",
     "writeToolArtifact"
   ],
@@ -256,6 +257,7 @@
     "createTurnState",
     "signatureOf"
   ],
+  "plugins/memory/feedback.ts": [],
   "plugins/memory/generate.ts": [
     "failureClusters",
     "generatePromptCandidates",
@@ -290,6 +292,9 @@
   "plugins/memory/store.ts": [],
   "plugins/memory/tools.ts": [
     "createMemoryTools"
+  ],
+  "plugins/memory/trials.ts": [
+    "trialsFromRunPairs"
   ],
   "plugins/memory/types.ts": [],
   "plugins/mode-long-horizon/index.ts": [],

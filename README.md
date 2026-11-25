@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **304 个测试全绿**
-- 源码约 **21,145 行**（TS 16,492 + 前端 4,653）
-- 测试约 **8,220 行**
+- **308 个测试全绿**
+- 源码约 **21,433 行**（TS 16,780 + 前端 4,653）
+- 测试约 **8,372 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -103,6 +103,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - Agent 页：三模式配置；外部 agent 写权限
 - `GET /api/health`：uptime / 会话数 / 运行中数量；关服务会先中断运行中的 turn
 - `GET /api/metrics`：进程内计数（会话、轮次、工具、错误、token）；日志带 `traceId`（session:turn）
+- 记忆闭环：`POST /api/gate/trials/from-runs`（bench 对照 → trials → 一键评测）、`POST /api/memory/episodes/:id/feedback`（up/down 影响 Capsule 权重）、回滚自动卸载已安装工具插件
 - `--resume-run <runId>`：从 `.harness/runs/<id>.json` 断点续跑，已通过/无需验收节点跳过，保留 artifact 与账本
 - 任务图独立分支默认并行 2 个节点（`HARNESS_MAX_PARALLEL_NODES` 或 `maxParallelNodes` 可调；1=串行），汇聚节点等全部依赖
 - 文件工具（write/edit/apply_patch）持工作区写锁，跨会话不会同时覆盖；锁陈旧（进程已死）自动接管

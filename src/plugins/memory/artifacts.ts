@@ -11,11 +11,13 @@
 import { spawnSync } from 'node:child_process';
 import {
   closeSync,
+  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -30,6 +32,8 @@ export interface ToolTestCase {
 
 export interface ToolArtifact {
   pluginId: string;
+  /** 语义化版本；升级时旧目录会备份 */
+  version?: string;
   title?: string;
   description?: string;
   files: Record<string, string>;
@@ -106,6 +110,7 @@ export function validateToolArtifact(input: unknown): ToolArtifact {
 
   return {
     pluginId: raw.pluginId,
+    version: typeof raw.version === 'string' ? raw.version : undefined,
     title: typeof raw.title === 'string' ? raw.title : undefined,
     description: typeof raw.description === 'string' ? raw.description : undefined,
     files,
@@ -248,12 +253,22 @@ export function runContractTests(artifact: ToolArtifact, dir: string, options: C
   }
 }
 
-/** 安装：写插件目录 + 原子更新 .harness/plugins.json */
+/** 安装：写插件目录 + 原子更新 .harness/plugins.json；已有同 id 时先备份旧版本 */
 export function installToolArtifact(
   workspace: string,
   artifact: ToolArtifact,
-): { pluginId: string; dir: string; entry: string; configPath: string } {
-  const dir = join(workspace, '.harness', 'plugins', artifact.pluginId);
+): { pluginId: string; version: string; dir: string; entry: string; configPath: string } {
+  const version = artifact.version ?? '1.0.0';
+  if (!/^[0-9A-Za-z][0-9A-Za-z._-]{0,40}$/.test(version)) {
+    throw new HarnessError('TOOL_ARTIFACT_INVALID', `artifact.version 不合法：${version}`);
+  }
+  const pluginsDir = join(workspace, '.harness', 'plugins');
+  const dir = join(pluginsDir, artifact.pluginId);
+  if (existsSync(dir)) {
+    const backupDir = join(pluginsDir, '.backup');
+    mkdirSync(backupDir, { recursive: true });
+    renameSync(dir, join(backupDir, `${artifact.pluginId}-${Date.now().toString(36)}`));
+  }
   writeToolArtifact(dir, artifact);
 
   const configPath = join(workspace, '.harness', 'plugins.json');
@@ -267,6 +282,7 @@ export function installToolArtifact(
   const entries = (Array.isArray(raw.plugins) ? raw.plugins : []).filter((plugin) => plugin.id !== artifact.pluginId);
   entries.push({
     id: artifact.pluginId,
+    version,
     title: artifact.title ?? artifact.pluginId,
     description: artifact.description ?? '生成工具插件（经门控批准）',
     entry,
@@ -282,7 +298,45 @@ export function installToolArtifact(
     closeSync(fd2);
   }
   renameSync(tmp, configPath);
-  return { pluginId: artifact.pluginId, dir, entry, configPath };
+  return { pluginId: artifact.pluginId, version, dir, entry, configPath };
+}
+
+/** 卸载生成工具插件（删目录 + 清单条目）；用于策略回滚/人工清理 */
+export function uninstallToolArtifact(
+  workspace: string,
+  pluginId: string,
+): { pluginId: string; removedDir: boolean; removedEntry: boolean; configPath: string } {
+  if (!/^[a-z][a-z0-9._-]{1,40}$/.test(pluginId)) {
+    throw new HarnessError('TOOL_ARTIFACT_INVALID', `pluginId 不合法：${pluginId}`);
+  }
+  const dir = join(workspace, '.harness', 'plugins', pluginId);
+  const removedDir = existsSync(dir);
+  if (removedDir) rmSync(dir, { recursive: true, force: true });
+
+  const configPath = join(workspace, '.harness', 'plugins.json');
+  let removedEntry = false;
+  if (existsSync(configPath)) {
+    try {
+      const raw = JSON.parse(readFileSync(configPath, 'utf8')) as { version?: number; plugins?: Array<Record<string, unknown>> };
+      const before = Array.isArray(raw.plugins) ? raw.plugins : [];
+      const after = before.filter((plugin) => plugin.id !== pluginId);
+      removedEntry = after.length !== before.length;
+      if (removedEntry) {
+        const tmp = `${configPath}.tmp`;
+        const fd = openSync(tmp, 'w');
+        try {
+          writeSync(fd, `${JSON.stringify({ version: raw.version ?? 1, plugins: after }, null, 2)}\n`);
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+        renameSync(tmp, configPath);
+      }
+    } catch {
+      // 清单坏了不阻塞目录清理
+    }
+  }
+  return { pluginId, removedDir, removedEntry, configPath };
 }
 
 function safeRead(file: string): string {

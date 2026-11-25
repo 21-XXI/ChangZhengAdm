@@ -909,6 +909,13 @@ test('插件：generate 服务（无模型时工具生成明确跳过）与批�
   assert.ok(config.plugins.some((plugin: { id: string }) => plugin.id === 'cache-tool'));
   assert.equal(approved.achievement.installedPlugin, 'cache-tool');
   assert.equal(gate.achievements()[0].installedPlugin, 'cache-tool');
+
+  // 回滚：策略指针回退，同时卸载已安装的插件
+  const rolled = gate.rollback('tester');
+  assert.equal(rolled.uninstalled, 'cache-tool');
+  assert.equal(existsSync(join(dir, '.harness', 'plugins', 'cache-tool')), false, '回滚应卸载插件目录');
+  const afterRollback = JSON.parse(readFileSync(join(dir, '.harness', 'plugins.json'), 'utf8')) as { plugins: Array<{ id: string }> };
+  assert.ok(!afterRollback.plugins.some((plugin: { id: string }) => plugin.id === 'cache-tool'), '回滚应移除插件条目');
 });
 
 /* -------------------------------- P4: 灰度 -------------------------------- */
@@ -1074,6 +1081,56 @@ test('插件：灰度服务的会话级 specFor 与转正/回滚路由', async (
 });
 
 /* ----------------------------- 归档学习 token 审批 ----------------------------- */
+
+test('bench → trials 路由：从 run 文件生成 trials 并评测', async () => {
+  const dir = tempRoot();
+  const { ctx, routes } = stubContext();
+  memoryPlugin.setup(ctx as never, { cwd: dir, model: 'mock', extract: 'rules' });
+  const gate = ctx.service('memory.gate') as any;
+  const runsDir = join(dir, '.harness', 'runs');
+  mkdirSync(runsDir, { recursive: true });
+  const makeRun = (id: string, status: 'passed' | 'failed') => ({
+    id,
+    graphId: 'g',
+    brief: 'b',
+    status: 'completed',
+    kind: 'orchestrated',
+    startedAt: '2026-01-01T00:00:00.000Z',
+    ledger: { inputTokens: 0, outputTokens: 0, retries: 0, steps: 0 },
+    nodes: [
+      {
+        nodeId: 'n1',
+        title: '一',
+        profile: 'p',
+        status,
+        acceptance: [],
+        ledger: { inputTokens: 1, outputTokens: 1, retries: 0, steps: 2 },
+      },
+    ],
+  });
+  writeFileSync(join(runsDir, 'run_c.json'), JSON.stringify(makeRun('run_c', 'failed')), 'utf8');
+  writeFileSync(join(runsDir, 'run_d.json'), JSON.stringify(makeRun('run_d', 'passed')), 'utf8');
+  const candidate = gate.create({
+    title: '对照补丁',
+    why: 'bench 对照',
+    specPatch: { promptSections: [{ name: 'policy.bench', text: '# bench' }] },
+  });
+
+  const route = routes.find((item) => item.path === '/api/gate/trials/from-runs' && item.method === 'POST')!;
+  assert.ok(route, '应注册 bench→trials 路由');
+  const res = mkRes();
+  await route.handler(
+    fakeReq('/api/gate/trials/from-runs', {
+      pairs: [{ currentRunId: 'run_c', candidateRunId: 'run_d' }],
+      candidateId: candidate.candidateId,
+    }),
+    res,
+  );
+  assert.equal(res.statusCode, 200, res.body);
+  const payload = JSON.parse(res.body) as { trials: unknown[]; evaluation?: unknown };
+  assert.equal(payload.trials.length, 1);
+  assert.ok(payload.evaluation, '带 candidateId 时应直接评测');
+});
 
 test('归档学习设置：默认关闭；开启必须带 confirmToken，关闭不需要', async () => {
   const dir = tempRoot();

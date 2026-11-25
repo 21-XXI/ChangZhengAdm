@@ -1,6 +1,6 @@
 # 记忆与自我迭代：事件记忆库 + RL 门控
 
-> 状态：**P0–P4 已实现**（304 测试全绿），memory 为原生插件。取代此前的 `profiles.json` 时代记忆概念。
+> 状态：**P0–P4 已实现**（308 测试全绿），memory 为原生插件。取代此前的 `profiles.json` 时代记忆概念。
 
 ## 0. 一句话
 
@@ -395,6 +395,16 @@ memory 现在是根 `plugins.json` 里的**原生插件**（`required: true`）�
 - 写入路径同步更新：SessionStore 创建/追加/删除、MemoryStore 追加 Episode、LessonStore 写修订都会 upsert。
 - 空库启动时从现有 JSONL 重建；中文短词 FTS 命中不了时自动退回 `LIKE`。
 - 查询面：`GET /api/sessions?q=`、`GET /api/memory/search?q=`。
+
+## 21. 记忆闭环（2026-11-26）
+
+| 能力 | 落地 |
+|---|---|
+| bench → trials | `POST /api/gate/trials/from-runs`：用 `{pairs:[{currentRunId,candidateRunId}]}` 按节点对齐两种 run，折算 reward/hardFloor/cost；带 `candidateId` 时直接评测 |
+| 用户信号 | `POST /api/memory/episodes/:id/feedback`（up/down）追加到 `feedback.jsonl`；Capsule 打分对 down 来源降权、up 来源轻微加权 |
+| 插件版本 | `ToolArtifact.version` 写入清单；升级前把旧目录移到 `.harness/plugins/.backup/<id>-*` |
+| 回滚对账 | 策略回滚时卸载当前策略的 tool-plugin、装回父策略的 artifact；成就保留作审计 |
+
 
 
 

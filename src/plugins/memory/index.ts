@@ -11,7 +11,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HarnessPlugin, PluginContext } from '../../kernel/plugin/types.ts';
 import type { PromptSection } from '../../kernel/prompt/sections.ts';
@@ -31,11 +31,13 @@ import { buildCapsule } from './capsule.ts';
 import { extractLessonsFromEpisode, extractLessonsWithModel, scoreLesson } from './lessons.ts';
 import type { LlmLike } from './lessons.ts';
 import { createMemoryTools } from './tools.ts';
+import { FeedbackStore } from './feedback.ts';
 import { PolicyStore } from './policy-store.ts';
 import { applyAgentPatch, DEFAULT_GATE } from './policies.ts';
 import type { GateThresholds, GateTrial, CandidateKind, CanaryThresholds } from './policies.ts';
 import { generatePromptCandidates, generatePromptCandidatesWithModel, generateToolCandidate } from './generate.ts';
-import { installToolArtifact } from './artifacts.ts';
+import { installToolArtifact, uninstallToolArtifact } from './artifacts.ts';
+import { trialsFromRunPairs } from './trials.ts';
 
 export interface MemoryPluginConfig {
   /** 工作区路径；由 composition root 注入 */
@@ -141,6 +143,9 @@ export default {
           : 90),
     });
     const lessons = new LessonStore({ root, index });
+    const feedback = new FeedbackStore({ root });
+    ctx.provide('memory.feedback', feedback);
+    ctx.effect(() => feedback.close());
     // 索引是派生的：空库时从 JSONL 重建（只重建活动分段/未删除 Lesson）
     if (index.episodeCount() === 0) {
       for (const episode of store.list({ limit: 1000 })) index.upsertEpisode(episode);
@@ -276,6 +281,7 @@ export default {
         query: text,
         signature,
         budgetChars: options.capsuleChars ?? 6000,
+        signalFor: (episodeId) => feedback.signalFor(episodeId),
       }).text;
     });
 
@@ -335,7 +341,28 @@ export default {
         return { ...result, installed };
       },
       reject: (candidateId: string, reason: string, by?: string) => policies.reject(candidateId, reason, by ?? 'user'),
-      rollback: (by?: string) => policies.rollback(by ?? 'user'),
+      rollback: (by?: string) => {
+        const current = policies.current();
+        const currentCandidate = current.candidateId ? policies.getCandidate(current.candidateId) : null;
+        const parent = policies.rollback(by ?? 'user');
+        let uninstalled: string | undefined;
+        let reinstalled: string | undefined;
+        // 回滚要同时对账实际安装的插件：卸掉当前策略的，装回父策略的
+        try {
+          if (currentCandidate?.artifact?.pluginId) {
+            uninstallToolArtifact(cwd, currentCandidate.artifact.pluginId);
+            uninstalled = currentCandidate.artifact.pluginId;
+          }
+          const parentCandidate = parent.candidateId ? policies.getCandidate(parent.candidateId) : null;
+          if (parentCandidate?.artifact) {
+            installToolArtifact(cwd, parentCandidate.artifact);
+            reinstalled = parentCandidate.artifact.pluginId;
+          }
+        } catch (error) {
+          ctx.log(`策略回滚时插件对账失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+        return { ...parent, uninstalled, reinstalled };
+      },
       canary: () => policies.canary(),
       selectPolicy: (sessionId: string) => {
         const selected = policies.selectPolicy(sessionId);
@@ -445,12 +472,84 @@ export default {
         const capsule = buildCapsule(lessons.list({ limit: 200 }), {
           query,
           budgetChars: options.capsuleChars ?? 6000,
+          signalFor: (episodeId) => feedback.signalFor(episodeId),
         });
         sendJson(res, 200, {
           text: capsule.text,
           chars: capsule.chars,
           entries: capsule.entries.map((entry) => ({ lessonId: entry.lesson.lessonId, score: Math.round(entry.score * 1000) / 1000 })),
         });
+      },
+    });
+
+    /* ----------------------------- bench → trials ----------------------------- */
+
+    ctx.web.route({
+      method: 'POST',
+      path: '/api/gate/trials/from-runs',
+      handler: async (request, response) => {
+        const req = request as IncomingMessage;
+        const res = response as ServerResponse;
+        try {
+          const body = await readJsonBody(req);
+          const rawPairs = Array.isArray(body.pairs) ? body.pairs : [];
+          if (rawPairs.length === 0) {
+            return sendJson(res, 400, { error: 'pairs 需要 [{ currentRunId, candidateRunId }]' });
+          }
+          const runsDir = join(cwd, '.harness', 'runs');
+          const loadRun = (runId: string) => {
+            const file = join(runsDir, `${runId}.json`);
+            if (!/^[A-Za-z0-9_.-]+$/.test(runId) || !existsSync(file)) return null;
+            try {
+              return JSON.parse(readFileSync(file, 'utf8')) as import('../workflow/orchestrator/types.ts').Run;
+            } catch {
+              return null;
+            }
+          };
+          const pairs = rawPairs.map((pair) => {
+            const current = loadRun(String((pair as { currentRunId?: unknown })?.currentRunId ?? ''));
+            const candidate = loadRun(String((pair as { candidateRunId?: unknown })?.candidateRunId ?? ''));
+            if (!current || !candidate) throw new HarnessError('RUN_NOT_FOUND', '有一对 run 记录不存在或不可读');
+            return { current, candidate };
+          });
+          const trials = trialsFromRunPairs(pairs);
+          if (trials.length === 0) {
+            return sendJson(res, 200, { trials, skipped: ['两种策略没有共同的节点，无法对照'] });
+          }
+          const candidateId = typeof body.candidateId === 'string' ? body.candidateId : '';
+          if (candidateId) {
+            const evaluation = gate.evaluate(candidateId, trials);
+            return sendJson(res, 200, { trials, evaluation });
+          }
+          sendJson(res, 200, { trials });
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    });
+
+    /* ----------------------------- 用户反馈 ----------------------------- */
+
+    ctx.web.route({
+      method: 'POST',
+      path: '/api/memory/episodes/:id/feedback',
+      handler: async (request, response) => {
+        const req = request as IncomingMessage;
+        const res = response as ServerResponse;
+        try {
+          const url = new URL(req.url ?? '/', 'http://localhost');
+          const parts = url.pathname.split('/').filter(Boolean);
+          const episodeId = parts[3] ?? '';
+          const body = await readJsonBody(req);
+          const signal = body.signal === 'up' || body.signal === 'down' ? body.signal : null;
+          if (!episodeId || !signal) {
+            return sendJson(res, 400, { error: '需要 episodeId 与 signal=up|down' });
+          }
+          const record = feedback.set(episodeId, signal);
+          sendJson(res, 200, { record, counts: feedback.counts() });
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
       },
     });
 

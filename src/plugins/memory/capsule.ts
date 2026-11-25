@@ -18,6 +18,8 @@ export interface CapsuleOptions {
   maxLessons?: number;
   minScore?: number;
   now?: Date;
+  /** 用户对来源 Episode 的反馈：down 降权、up 轻微加权 */
+  signalFor?: (episodeId: string) => 'up' | 'down' | null;
 }
 
 export interface CapsuleEntry {
@@ -53,7 +55,14 @@ export function buildCapsule(lessons: Lesson[], options: CapsuleOptions): Capsul
       const sameTask = Boolean(options.signature && lesson.signature === options.signature);
       return lessonMatchesQuery(lesson, options.query) || lesson.signature === '*' || sameTask;
     })
-    .map((lesson) => ({ lesson, score: scoreLesson(lesson, options.query, { signature: options.signature, now: options.now }) }))
+    .map((lesson) => {
+      const base = scoreLesson(lesson, options.query, { signature: options.signature, now: options.now });
+      const signals = options.signalFor
+        ? lesson.sourceEpisodes.map((episodeId) => options.signalFor!(episodeId)).filter((value): value is 'up' | 'down' => value !== null)
+        : [];
+      const modifier = signals.includes('down') ? 0.5 : signals.includes('up') ? 1.1 : 1;
+      return { lesson, score: base * modifier };
+    })
     .filter((entry) => entry.score >= minScore)
     .sort((a, b) => b.score - a.score)
     .slice(0, maxLessons);
