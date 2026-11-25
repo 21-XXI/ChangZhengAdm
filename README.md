@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **333 个测试全绿**
-- 源码约 **24,497 行**（TS 18,851 + 前端 5,646）
-- 测试约 **9,144 行**
+- **334 个测试全绿**
+- 源码约 **24,509 行**（TS 18,851 + 前端 5,658）
+- 测试约 **9,161 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
 
@@ -109,7 +109,7 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - 插件页支持**热重载**（失败回退旧实例）、**插件命令**（CLI `/命令` 与 Web 运行）、**config schema** 表单（校验后持久化并热重载）
 - 设置页可切换 **中文 / English**（localStorage 持久化，覆盖外壳/导航/设置/插件页固定文案）
 - 设置页「供应商」：查看/编辑 `.harness/providers.json`、密钥环境变量状态、按供应商发 live 连接测试
-- 外部 CLI agent：PATH 自动发现 codex/claude，`agent-backends.json` 可覆盖；宿主网络与写工作区分别授权
+- 外部 CLI agent：作为**用户插件默认关闭**；在插件页启用 `agent-router`（PTY 终端还需启用 `external-console`）并重启服务后可用；`agent-backends.json` 可覆盖，宿主网络与写工作区分别授权
 - Agent 页「外部 CLI 终端（PTY）」：独立用户插件 `external-console`，可启停；xterm 渲染、每次启动确认、键盘输入/resize/停止；桌面构建会带上 node-pty 与 xterm
 - 桌面端设置页「外部应用」：嵌入 Codex 桌面端（Win32 SetParent）、自动跟随占位区域、深色主题、PrintWindow 截图、分离/关闭生命周期
 - Agent 页「外部 CLI 控制台」：应用内启动/流式输出/停止，可选交互式 stdin 与最近运行历史，受 Web token 保护；壳的前置能力

@@ -32,16 +32,17 @@
     {
       "id": "agent-router",
       "title": "Agent Router",
-      "description": "把 Codex / DSH / 自定义 CLI agent 接到聊天或长程节点",
-      "entry": "src/plugins/agent-router/index.ts"
+      "description": "把 Codex / DSH / 自定义 CLI agent 接到聊天或长程节点（用户插件，默认关闭）",
+      "entry": "src/plugins/agent-router/index.ts",
+      "enabled": false
     },
     {
       "id": "external-console",
       "title": "外部 CLI 终端（PTY）",
-      "description": "在应用内以伪终端运行 Codex/Claude 等 CLI；用户插件，可停用",
+      "description": "在应用内以伪终端运行 Codex/Claude 等 CLI；用户插件，默认关闭，启用前需先启用 Agent Router",
       "entry": "src/plugins/external-console/index.ts",
       "requires": ["agent-router"],
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "mode-ptc",

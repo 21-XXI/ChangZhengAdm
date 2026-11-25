@@ -1,5 +1,7 @@
 # Agent Router（外部 agent 壳）
 
+> **默认关闭**：`agent-router` 是用户插件，根 `plugins.json` 里 `enabled: false`。在「插件」页启用后重启服务才加载；`external-console`（PTY）同样默认关闭，且依赖 `agent-router`。
+
 `agent-router` 把 Codex / DSH / 自定义 CLI agent 接到两种位置：
 
 1. **标准 / PTC 会话**：整段会话交给外部 agent，harness 只做 UI、历史、审批、账本。
@@ -66,7 +68,7 @@ API（都需要 Web 访问令牌）：
 
 ## PTY 终端（external-console 用户插件）
 
-- 独立插件 `external-console`，依赖 `agent-router`，**非基础插件，可在插件页启停**。
+- 独立插件 `external-console`，依赖 `agent-router`，**非基础插件，默认关闭，可在插件页启停**（需先启用 agent-router）。
 - 依赖 `node-pty`（已加入运行时依赖）；加载失败只让该插件失败，主程序继续。
 - Agent 页「外部 CLI 终端（PTY）」：每次启动弹确认；可选联网/写工作区；输出 ANSI 清洗后实时显示；可输入、停止。
 - API（均需 Web token）：

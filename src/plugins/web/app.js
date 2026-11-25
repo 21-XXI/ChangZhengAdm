@@ -452,7 +452,7 @@ const state = {
   providerKeySet: {},
   providersDefault: null,
   providersLoading: false,
-  externalConsole: { runId: null, text: '', status: 'idle', error: '', es: null, history: null, interactive: false },
+  externalConsole: { available: null, runId: null, text: '', status: 'idle', error: '', es: null, history: null, interactive: false },
   pty: { available: null, runId: null, text: '', raw: '', status: 'idle', error: '', es: null, runs: null, term: null, fit: null },
   externalApps: null,
   externalAppActive: null,
@@ -4039,6 +4039,7 @@ async function startExternalConsole() {
       es: null,
       history: state.externalConsole.history,
       interactive: Boolean(run.interactive),
+      available: true,
     };
     attachConsoleStream(run.id);
     renderMain();
@@ -4134,8 +4135,10 @@ async function loadConsoleHistory() {
   try {
     const data = await api('/api/external/console');
     state.externalConsole.history = data.runs || [];
+    state.externalConsole.available = true;
   } catch {
     state.externalConsole.history = [];
+    state.externalConsole.available = false;
   }
   renderMain();
 }
@@ -4166,6 +4169,15 @@ function externalConsoleSection() {
   wrap.append(el('div', { class: 'settings-head' },
     el('h2', {}, '外部 CLI 控制台'),
     el('span', { class: 'hint-line' }, '在应用内运行 Codex/Claude 等命令；输出实时回传，可停止')));
+  if (state.externalConsole.available === null) {
+    loadConsoleHistory();
+    wrap.append(el('div', { class: 'empty' }, '正在检查外部 CLI 插件…'));
+    return wrap;
+  }
+  if (state.externalConsole.available === false) {
+    wrap.append(el('div', { class: 'hint-line' }, '外部 CLI 未启用：在「插件」页启用 agent-router（需要重启服务）。'));
+    return wrap;
+  }
   const backends = (state.agentBackends || []).filter((item) => item.available !== false);
   const selected = state.externalConsole.backend || backends[0]?.id || '';
   const select = el('select', {
