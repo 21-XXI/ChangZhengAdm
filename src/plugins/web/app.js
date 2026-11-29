@@ -455,6 +455,9 @@ const state = {
   providersLoading: false,
   externalConsole: { available: null, runId: null, text: '', status: 'idle', error: '', es: null, history: null, interactive: false },
   pty: { available: null, runId: null, text: '', raw: '', status: 'idle', error: '', es: null, runs: null, term: null, fit: null },
+  cards: null,
+  cardReveal: null,
+  heroClicks: 0,
   plugins: [],
   commands: [],
   pluginRoot: '',
@@ -1179,9 +1182,9 @@ function heroNode() {
   const hero = el('button', {
     class: 'hero-art',
     type: 'button',
-    title: '开始新对话',
+    title: '彩蛋：点八次',
     html: HERO_SVG,
-    onclick: () => newSession(),
+    onclick: () => heroEgg(),
   });
   return el('div', { class: 'hero-wrap' }, hero);
 }
@@ -3020,19 +3023,135 @@ function setAgentScope(agent, key, value) {
   agent.scope = { ...(agent.scope || {}), [key]: value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean) };
 }
 
-/* ---------------------------------- 记忆 ---------------------------------- */
+/* ---------------------------------- 记忆卡册 ---------------------------------- */
+
+function cardFaceOf(data, faceId) {
+  return (data?.faces || []).find((face) => face.id === faceId) || data?.faces?.[0] || null;
+}
+
+function cardBackOf(data, backId) {
+  return (data?.backs || []).find((back) => back.id === backId) || data?.backs?.[0] || null;
+}
+
+function closeCardReveal() {
+  state.cardReveal = null;
+  document.querySelector('.card-reveal-backdrop')?.remove();
+}
+
+function renderCardReveal() {
+  document.querySelector('.card-reveal-backdrop')?.remove();
+  if (!state.cardReveal) return;
+  const data = state.cards;
+  const card = state.cardReveal.card;
+  const face = cardFaceOf(data, card.faceId);
+  const back = cardBackOf(data, card.backId);
+  const flipped = Boolean(state.cardReveal.flipped);
+  const flip = el('div', {
+    class: `card-flip card-back-${back?.tone || 'red'}`,
+    'data-flipped': flipped ? '1' : '0',
+    onclick: (event) => {
+      event.stopPropagation();
+      state.cardReveal.flipped = !state.cardReveal.flipped;
+      renderCardReveal();
+    },
+  },
+    el('div', { class: 'card-face' }, face ? el('img', { src: `/assets/cards/${face.file}`, alt: face.title }) : null),
+    el('div', { class: 'card-back' }, el('img', { src: '/assets/cards/card_back.png', alt: '卡背' }), el('span', { class: 'card-back-star' }, '★')));
+
+  const overlay = el('div', {
+    class: 'card-reveal-backdrop',
+    onclick: (event) => { if (event.target === overlay) closeCardReveal(); },
+  },
+    el('div', { class: 'card-reveal' },
+      el('div', { class: 'card-reveal-kicker' }, state.cardReveal.fresh ? '获得一张记忆卡' : '记忆卡册'),
+      flip,
+      el('div', { class: 'card-reveal-title' }, `${card.title || '记忆卡'} · ${back?.title || '赤星'}`),
+      flipped
+        ? el('div', { class: 'card-reveal-quote' }, `“${card.quote || face?.quote || ''}”`)
+        : el('div', { class: 'card-reveal-hint' }, '点击卡片翻开'),
+      el('div', { class: 'card-reveal-actions' },
+        el('button', { class: 'ghost-btn', onclick: closeCardReveal }, flipped ? '收进卡册' : '收起'))));
+  document.body.append(overlay);
+}
+
+function showCardReveal(card, fresh = true) {
+  if (!card) return;
+  state.cardReveal = { card, flipped: false, fresh };
+  renderCardReveal();
+}
+
+async function drawEasterCard() {
+  try {
+    const data = await api('/api/cards/draw', { method: 'POST', body: { source: 'easter' } });
+    state.cards = { ...(state.cards || {}), cards: data.cards ?? state.cards?.cards ?? [], total: data.cards?.length ?? state.cards?.total ?? 0 };
+    showCardReveal(data.card, true);
+    renderMain();
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
+function heroEgg() {
+  state.heroClicks += 1;
+  if (state.heroClicks >= 8) {
+    state.heroClicks = 0;
+    void drawEasterCard();
+  }
+}
+
+function cardCollectionSection() {
+  const data = state.cards;
+  if (!data) return null;
+  const cards = data.cards || [];
+  return el('section', { class: 'settings-group card-collection' },
+    el('div', { class: 'settings-head' },
+      el('h2', {}, `记忆卡册（${cards.length}）`),
+      el('span', { class: 'hint-line' }, '学习成功 / 归档有概率掉落；点击卡片翻开寄语')),
+    cards.length === 0
+      ? el('div', { class: 'empty' }, '还没有卡片：学习成功、归档 Episode，或者在空对话里点八下主视觉。')
+      : el('div', { class: 'card-grid' }, ...cards.map((card) => {
+          const face = cardFaceOf(data, card.faceId);
+          const back = cardBackOf(data, card.backId);
+          return el('button', {
+            class: `card-thumb card-back-${back?.tone || 'red'}`,
+            type: 'button',
+            title: `${card.title} · ${card.quote}`,
+            onclick: () => showCardReveal(card, false),
+          },
+            face ? el('img', { src: `/assets/cards/${face.file}`, alt: card.title }) : el('span', {}, '★'),
+            el('span', { class: 'card-thumb-title' }, card.title),
+            el('span', { class: 'card-thumb-back' }, back?.title || '赤星'));
+        })));
+}
+
+async function archiveEpisode(episode) {
+  try {
+    const result = await api(`/api/memory/episodes/${encodeURIComponent(episode.episodeId)}/archive`, { method: 'POST' });
+    if (result.cards) {
+      state.cards = { ...(state.cards || {}), cards: result.cards, total: result.cards.length };
+    }
+    await loadMemory();
+    if (result.card) showCardReveal(result.card, true);
+    else toast('已归档');
+  } catch (error) {
+    toast(error && error.message ? error.message : String(error), true);
+  }
+}
+
 
 async function loadMemory() {
   if (state.memoryLoading) return;
   state.memoryLoading = true;
   state.memoryError = null;
   try {
-    const [episodes, lessons, gate, settings] = await Promise.all([
+    const [episodes, lessons, gate, settings, cards] = await Promise.all([
       api('/api/memory/episodes?limit=100'),
       api('/api/memory/lessons?limit=50').catch(() => ({ lessons: [], total: 0 })),
       api('/api/gate').catch(() => null),
       api('/api/memory/settings').catch(() => null),
+      api('/api/cards').catch(() => null),
     ]);
+    state.cards = cards;
     state.memorySettings = settings;
     state.memory = {
       episodes: Array.isArray(episodes.episodes) ? episodes.episodes : [],
@@ -3142,6 +3261,9 @@ function renderMemory() {
     summary.corrupted ? el('span', { class: 'chip', 'data-tone': 'err' }, '哈希链损坏') : null));
   inner.append(el('div', { class: 'hint-line', style: 'margin:8px 0 12px' },
     `${summary.segments.length} 个分段 · 链头 ${summary.lastHash ? `${summary.lastHash.slice(0, 18)}…` : '空'} · 只读`));
+
+  const cardSection = cardCollectionSection();
+  if (cardSection) inner.append(cardSection);
 
   if (state.memory.episodes.length === 0) {
     inner.append(el('div', { class: 'empty' }, '还没有 Episode：跑一轮对话或长程任务后再来。'));
@@ -3348,7 +3470,9 @@ function gateCandidateCard(candidate) {
         evaluation?.pass ? el('button', { class: 'send-btn', onclick: async () => {
           try {
             const result = await gatePost(`/api/gate/candidates/${candidate.candidateId}/approve`, { approvedBy: 'user' });
+            if (result?.cards) state.cards = { ...(state.cards || {}), cards: result.cards, total: result.cards.length };
             await loadMemory();
+            if (result?.card) showCardReveal(result.card, true);
             toast(result?.installed ? `已晋升并安装插件 ${result.installed.pluginId}，重启后生效` : '已晋升：新策略对新会话生效');
           } catch (error) { toast(error.message, true); }
         } }, candidate.artifact ? '批准并安装' : '批准并晋升') : null,
@@ -3391,7 +3515,10 @@ function memoryCard(episode) {
         el('span', { class: 'chip' }, `in ${episode.outcome.tokens.input} / out ${episode.outcome.tokens.output}`),
         episode.actions.tools.length ? el('span', { class: 'chip' }, episode.actions.tools.join(' · ')) : null,
         (episode.actions.filesChanged || []).length ? el('span', { class: 'chip' }, `${episode.actions.filesChanged.length} 个文件`) : null,
-        el('span', { class: 'chip' }, episode.evidence === 'strong' ? '强证据' : '弱证据'))));
+        el('span', { class: 'chip' }, episode.evidence === 'strong' ? '强证据' : '弱证据'),
+        episode.archived
+          ? el('span', { class: 'chip', 'data-tone': 'accent' }, '已归档')
+          : el('button', { class: 'ghost-btn', type: 'button', onclick: () => archiveEpisode(episode) }, '归档'))));
 }
 
 function renderAgents() {

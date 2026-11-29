@@ -813,7 +813,7 @@ test('浏览器模式不渲染标题栏（同一份页面要能直接开）', as
   assert.equal(bodyOf(context).className.includes('has-titlebar'), false);
 });
 
-test('新对话：像素艺术字主视觉，点字标或艺术字都开新会话', async () => {
+test('新对话：艺术字是彩蛋，不再新建会话；字标仍新建', async () => {
   const bridge = makeDesktopBridge();
   const { elements, calls } = await boot({ adm: bridge });
   const main = elements['#main'];
@@ -822,10 +822,11 @@ test('新对话：像素艺术字主视觉，点字标或艺术字都开新会�
   const hero = findAll(main, (node) => node.className === 'hero-art')[0];
   assert.ok(hero, '空对话应渲染艺术字主视觉');
   assert.ok(!flatten(hero).includes('点击开始新对话'), '艺术字下面不再显示新建提示');
+  assert.equal(hero.title, '彩蛋：点八次');
   assert.ok(String(hero.innerHTML).includes('hero-svg'), '应使用点阵 SVG，而不是普通文字');
   assert.ok(String(hero.innerHTML).includes('hero-line-2'), '第二行应有独立颜色');
 
-  // 左上角字标也是"新对话"按钮
+  // 左上角字标仍是"新对话"按钮
   const brand = findAll(sidebar, (node) => node.className === 'side-brand')[0];
   assert.equal(brand.tagName, 'button');
   assert.equal(brand.title, '新建会话');
@@ -834,6 +835,9 @@ test('新对话：像素艺术字主视觉，点字标或艺术字都开新会�
   hero.click();
   await tick(80);
   const after = calls.filter((call) => call === 'POST /api/sessions').length;
-  assert.equal(after, before + 1, '点艺术字应创建新会话');
+  assert.equal(after, before, '点艺术字不再创建新会话');
+  brand.click();
+  await tick(80);
+  assert.equal(calls.filter((call) => call === 'POST /api/sessions').length, before + 1, '字标应创建新会话');
 });
 

@@ -38,6 +38,7 @@ import type { GateThresholds, GateTrial, CandidateKind, CanaryThresholds } from 
 import { generatePromptCandidates, generatePromptCandidatesWithModel, generateToolCandidate } from './generate.ts';
 import { installToolArtifact, uninstallToolArtifact } from './artifacts.ts';
 import { trialsFromRunPairs } from './trials.ts';
+import { CardStore } from './cards.ts';
 
 export interface MemoryPluginConfig {
   /** 工作区路径；由 composition root 注入 */
@@ -114,6 +115,7 @@ export default {
     const cwd = options.cwd ?? process.env.HARNESS_WORKSPACE ?? process.cwd();
     const root = join(cwd, '.harness', 'memory');
     const settingsFile = join(root, 'settings.json');
+    const cards = new CardStore({ root });
 
     /** 归档学习的 token 批准状态：文件优先，其次插件配置；缺省拒绝 */
     const readLearningSettings = (): boolean | null => {
@@ -190,7 +192,9 @@ export default {
 
     const learn = (episode: Episode): void => {
       try {
-        for (const seed of extractLessonsFromEpisode(episode)) lessons.append(seed);
+        const seeds = extractLessonsFromEpisode(episode);
+        for (const seed of seeds) lessons.append(seed);
+        if (seeds.length > 0) cards.draw('learn', 0.2);
       } catch (error) {
         ctx.log(`Lesson 写入失败：${error instanceof Error ? error.message : String(error)}`);
         return;
@@ -429,7 +433,61 @@ export default {
           learnable: learnableRaw === null ? undefined : learnableRaw === '1' || learnableRaw === 'true',
           limit: Number.isFinite(limitRaw) ? limitRaw : 100,
         });
-        sendJson(res, 200, { episodes, summary: store.summary() });
+        sendJson(res, 200, {
+          episodes: episodes.map((episode) => ({ ...episode, archived: cards.isArchived(episode.episodeId) })),
+          summary: store.summary(),
+        });
+      },
+    });
+
+    ctx.web.route({
+      method: 'GET',
+      path: '/api/cards',
+      handler: (_request, response) => {
+        const { faces, backs } = cards.catalog();
+        sendJson(response as ServerResponse, 200, {
+          cards: cards.list(),
+          faces,
+          backs,
+          archived: cards.archived(),
+          total: cards.list().length,
+        });
+      },
+    });
+
+    ctx.web.route({
+      method: 'POST',
+      path: '/api/cards/draw',
+      handler: async (request, response) => {
+        const req = request as IncomingMessage;
+        const res = response as ServerResponse;
+        try {
+          const body = await readJsonBody(req);
+          const source = typeof body.source === 'string' ? body.source : 'manual';
+          const force = source === 'easter';
+          const card = cards.draw(source, force ? 1 : 0.35, force);
+          sendJson(res, 200, { card, cards: cards.list() });
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+      },
+    });
+
+    ctx.web.route({
+      method: 'POST',
+      path: '/api/memory/episodes/:id/archive',
+      handler: async (request, response) => {
+        const req = request as IncomingMessage;
+        const res = response as ServerResponse;
+        try {
+          const id = new URL(req.url ?? '/', 'http://localhost').pathname.split('/').filter(Boolean)[3] ?? '';
+          if (!/^ep_[A-Za-z0-9_.-]+$/.test(id)) return sendJson(res, 400, { error: 'episodeId 不合法' });
+          const archived = cards.archive(id);
+          const card = archived ? cards.draw('archive', 0.45) : null;
+          sendJson(res, 200, { archived, card, cards: cards.list() });
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
       },
     });
 
@@ -703,11 +761,15 @@ export default {
         try {
           const body = await readJsonBody(req);
           const id = candidateIdOf(new URL(req.url ?? '/', 'http://localhost'));
-          reply(res, () => gate.approve(
-            id,
-            typeof body.approvedBy === 'string' ? body.approvedBy : 'user',
-            { canary: body.canary === true, ratio: typeof body.ratio === 'number' ? body.ratio : undefined },
-          ));
+          reply(res, () => {
+            const value = gate.approve(
+              id,
+              typeof body.approvedBy === 'string' ? body.approvedBy : 'user',
+              { canary: body.canary === true, ratio: typeof body.ratio === 'number' ? body.ratio : undefined },
+            );
+            const card = cards.draw('learn', 0.35);
+            return { ...value, card, cards: cards.list() };
+          });
         } catch (error) {
           sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
         }

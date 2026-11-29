@@ -952,3 +952,68 @@ textarea.mono, pre.mono { font-family: var(--mh-mono); font-size: var(--mh-code-
 .composer-selectors-primary .sel { gap: 4px; }
 .composer-selectors-primary select { max-width: 168px; }
 .composer-selectors-primary .agent-badge { margin-left: 0; }
+
+/* ------------------------------- 记忆卡册 / 卡牌动画 ------------------------------- */
+.card-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 12px; padding: 14px 16px 18px;
+}
+.card-thumb {
+  position: relative; aspect-ratio: 3 / 4; overflow: hidden; padding: 0;
+  border-radius: 10px; border: 1px solid var(--mh-line-strong); background: #2a1012;
+  cursor: pointer; text-align: left; color: var(--mh-text);
+  box-shadow: 0 8px 20px rgba(0,0,0,.28);
+}
+.card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .35s ease, filter .35s ease; }
+.card-thumb:hover img { transform: scale(1.035); filter: brightness(1.06); }
+.card-thumb::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, transparent 55%, rgba(8,4,5,.88) 100%);
+}
+.card-thumb-title, .card-thumb-back {
+  position: absolute; left: 9px; right: 9px; z-index: 2; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.card-thumb-title { bottom: 21px; font-size: 12px; font-weight: 600; }
+.card-thumb-back { bottom: 7px; font-size: 10px; color: var(--mh-text-faint); }
+.card-thumb.card-back-gold { box-shadow: 0 0 0 1px rgba(232, 190, 91, .55), 0 8px 20px rgba(0,0,0,.28); }
+.card-thumb.card-back-ink { filter: saturate(.8) brightness(.92); }
+
+.card-reveal-backdrop {
+  position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(5, 3, 4, .76); backdrop-filter: blur(8px);
+  animation: card-fade .22s ease-out;
+}
+.card-reveal { width: min(420px, 88vw); animation: card-pop .45s cubic-bezier(.2,1.15,.4,1) both; display: flex; flex-direction: column; align-items: center; gap: 13px; }
+.card-reveal-kicker {
+  color: var(--mh-text-faint); font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+}
+.card-flip {
+  position: relative; width: min(270px, 64vw); aspect-ratio: 3 / 4;
+  transform-style: preserve-3d; transition: transform .75s cubic-bezier(.2,.8,.2,1);
+  transform: rotateY(180deg); cursor: pointer;
+  filter: drop-shadow(0 20px 38px rgba(0,0,0,.55));
+}
+.card-flip[data-flipped="1"] { transform: rotateY(0deg); }
+.card-flip.card-back-gold { filter: drop-shadow(0 0 16px rgba(232,190,91,.32)) drop-shadow(0 20px 38px rgba(0,0,0,.55)); }
+.card-face, .card-back {
+  position: absolute; inset: 0; border-radius: 14px; overflow: hidden;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  border: 1px solid rgba(255,255,255,.18); background: #250d0f;
+}
+.card-face img, .card-back img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card-back { transform: rotateY(180deg); }
+.card-back-star {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: rgba(255, 235, 210, .18); font-size: 92px; pointer-events: none;
+}
+.card-reveal-title { font-size: 15px; font-weight: 650; }
+.card-reveal-quote {
+  max-width: 360px; color: var(--mh-text-dim); font-size: 13px; line-height: 1.8; text-align: center;
+  animation: card-quote .5s ease both;
+}
+.card-reveal-hint { color: var(--mh-text-faint); font-size: 11.5px; }
+.card-reveal-actions { display: flex; gap: 8px; }
+@keyframes card-pop { from { opacity: 0; transform: translateY(12px) scale(.9); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes card-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes card-quote { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }

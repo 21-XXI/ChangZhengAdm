@@ -405,6 +405,24 @@ export class WebServer {
         return send(res, 200, this.renderersJs, 'application/javascript', NO_STORE);
       }
 
+      if (req.method === 'GET' && url.pathname.startsWith('/assets/cards/')) {
+        const name = url.pathname.slice('/assets/cards/'.length);
+        if (!/^[A-Za-z0-9_.-]+\.png$/.test(name) || name.includes('..')) {
+          return send(res, 404, { error: 'card asset not found' });
+        }
+        const candidates = [
+          join(this.options.cwd, 'resource', 'card', name),
+          join(this.options.cwd, '.harness', 'assets', 'cards', name),
+          join(import.meta.dirname, '..', '..', '..', 'resource', 'card', name),
+          join(import.meta.dirname, '..', '..', '..', '..', 'assets', 'cards', name),
+        ];
+        const file = candidates.find((candidate) => existsSync(candidate));
+        if (!file) return send(res, 404, { error: 'card asset not found' });
+        res.writeHead(200, { 'content-type': 'image/png', ...NO_STORE });
+        res.end(readFileSync(file));
+        return;
+      }
+
       if (req.method === 'GET' && url.pathname === '/assets/background.png') {
         // 桌面端走 adm-asset://；浏览器/预览从工作区或仓库 resource 里取同一张背景
         const candidates = [

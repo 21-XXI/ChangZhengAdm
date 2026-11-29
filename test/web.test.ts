@@ -674,6 +674,10 @@ test('渲染器插件、样式与单页壳可访问', async () => {
     assert.equal(background.status, 200, '欢迎页背景图应可访问');
     assert.match(background.headers.get('content-type') ?? '', /image\//);
 
+    const card = await fetch(`${url}/assets/cards/1_Text.png`);
+    assert.equal(card.status, 200, '卡面素材应可访问');
+    assert.match(card.headers.get('content-type') ?? '', /image\//);
+
     const css = await (await fetch(`${url}/assets/ui.css`)).text();
     assert.match(css, /--mh-accent/);
     assert.match(css, /grid-template-columns/);

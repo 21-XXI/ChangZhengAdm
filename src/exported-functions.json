@@ -272,6 +272,7 @@
   "plugins/memory/capsule.ts": [
     "buildCapsule"
   ],
+  "plugins/memory/cards.ts": [],
   "plugins/memory/episode.ts": [
     "absorbSessionEvent",
     "buildRunEpisodes",

@@ -183,6 +183,8 @@ async function main() {
   copyFileSync(iconPng, join(assetsOut, 'icon.png'));
   copyFileSync(titlePng, join(assetsOut, 'title.png'));
   copyFileSync(backgroundPng, join(assetsOut, 'background.png'));
+  const cardAssets = join(repoRoot, 'resource', 'card');
+  if (existsSync(cardAssets)) cpSync(cardAssets, join(assetsOut, 'cards'), { recursive: true });
 
   const generatedIco = join(desktopDir, 'assets', 'icon.ico');
   mkdirSync(join(desktopDir, 'assets'), { recursive: true });
