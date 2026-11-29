@@ -6,6 +6,7 @@
  */
 
 import { HarnessError } from '../../kernel/ids.ts';
+import { resolveCommand, spawnArgsFor } from '../agent-router/adapter.ts';
 import type { BackendConfig } from '../agent-router/adapter.ts';
 
 export type PtyStatus = 'running' | 'exited' | 'error';
@@ -138,7 +139,10 @@ export class PtyManager {
       .replaceAll('{sandbox}', sandbox));
     let child: PtyProcess;
     try {
-      child = this.spawnPty(backend.command, args, {
+      // npm 的 .cmd/.ps1 不能直接交给 CreateProcess；先解析绝对路径并选 shim
+      const resolved = resolveCommand(backend.command);
+      const target = resolved ? spawnArgsFor(resolved, args) : { command: backend.command, args };
+      child = this.spawnPty(target.command, target.args, {
         name: 'xterm-256color',
         cols,
         rows,

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { PtyManager } from '../src/plugins/external-console/pty-manager.ts';
 import type { PtyProcess } from '../src/plugins/external-console/pty-manager.ts';
@@ -35,6 +37,29 @@ function fakePty() {
     exit: (code: number) => onExit?.({ exitCode: code }),
   };
 }
+
+test('PTY：npm shim 解析为绝对路径并走 ps1，避免 CreateProcess error 2', () => {
+  const dir = mkdtempSync(join(process.cwd(), '.harness', 'pty-space-'));
+  const spaced = join(dir, 'with space');
+  mkdirSync(spaced, { recursive: true });
+  const ps1 = join(spaced, 'doubao.ps1');
+  writeFileSync(ps1, 'param([string]$Prompt) $Prompt\r\n', 'utf8');
+  let spawned: { file: string; args: string[] } | undefined;
+  const fake = fakePty();
+  const manager = new PtyManager({
+    cwd: dir,
+    resolveBackend: () => ({ ...backend, command: ps1, network: undefined }),
+    spawnPty: (file, args) => { spawned = { file, args }; return fake.process; },
+  });
+  manager.start({ backend: 'fake', prompt: 'x', confirm: true });
+  const captured = spawned as { file: string; args: string[] };
+  if (process.platform === 'win32') {
+    assert.equal(captured.file, 'powershell.exe');
+    assert.ok(captured.args.includes(ps1));
+  } else {
+    assert.equal(captured.file, ps1);
+  }
+});
 
 test('PTY：逐次确认、联网授权、spawn 参数与输出清洗', () => {
   const fake = fakePty();
