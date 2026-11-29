@@ -566,6 +566,10 @@ function sessionModel() {
   const session = state.sessions.find((item) => item.id === state.sessionId);
   return state.chat.model || session?.model || state.defaultModel || '';
 }
+function longTaskStarted() {
+  if (state.chat.task) return true;
+  return (state.runs || []).some((run) => run.mode === 'long-horizon' || run.kind === 'long-horizon');
+}
 
 /* ---------------------------------- 路由 ---------------------------------- */
 
@@ -647,10 +651,12 @@ function renderSidebar() {
 
   nav.append(el('div', { class: 'nav-group' },
     el('div', { class: 'nav-label' }, '工作'),
-    ...['chat', 'runs', 'memory'].map(navItem)));
-  nav.append(el('div', { class: 'nav-group' },
-    el('div', { class: 'nav-label' }, '编排'),
-    ...['graph', 'editor'].map(navItem)));
+    ...['chat', ...(longTaskStarted() ? ['runs'] : []), 'memory', 'plugins'].map(navItem)));
+  if (longTaskStarted()) {
+    nav.append(el('div', { class: 'nav-group' },
+      el('div', { class: 'nav-label' }, '编排'),
+      ...['graph'].map(navItem)));
+  }
   box.append(nav);
 
   box.append(el('div', { class: 'sidebar-section' }, el('span', { class: 'label' }, listLabel())));
@@ -670,7 +676,6 @@ function renderSidebar() {
   box.append(
     el('div', { class: 'sidebar-foot' },
       el('div', { class: 'nav nav-bottom' },
-        navItem('plugins'),
         navItem('settings')),
       state.advancedInfo
         ? el('div', { class: 'env-chip' },
@@ -793,7 +798,6 @@ function renderList(box) {
       ['settings-ui', '界面', '渲染 / 高级信息'],
       ['settings-general', '通用', '工作区 / 端口 / Node'],
       ['settings-model', '模型', 'API Key / Base URL'],
-      ['settings-agent', 'Agent', '模型 / 沙箱'],
       ['settings-update', '更新', '版本与更新源'],
       ['settings-about', '关于', '版本与日志'],
     ]) {
@@ -865,7 +869,7 @@ function topbar() {
   if (state.view === 'chat') {
     const session = state.sessions.find((item) => item.id === state.sessionId);
     bar.append(el('span', { class: 'chip', 'data-tone': 'accent', title: '工作模式' }, modeLabelOf(sessionMode())));
-    if (session) bar.append(el('span', { class: 'chip' }, session.id.slice(0, 16)));
+    if (session && state.advancedInfo) bar.append(el('span', { class: 'chip' }, session.id.slice(0, 16)));
     bar.append(el('span', { class: 'chip', 'data-tone': state.chat.running ? 'accent' : null }, state.chat.running ? '执行中' : '空闲'));
     if (session) bar.append(el('button', { class: 'ghost-btn', onclick: showSessionInfo }, '会话信息'));
     bar.append(el('button', { class: 'ghost-btn', onclick: showContextInspector }, '上下文'));
@@ -883,7 +887,7 @@ function topbar() {
   }
 
   if (state.view === 'settings') {
-    bar.append(el('button', { class: 'ghost-btn', onclick: () => go('editor') }, 'Agent 配置'));
+    bar.append(el('button', { class: 'ghost-btn', onclick: () => desktopCall('about') }, '关于'));
   }
 
   // 桌面端的侧栏开关在标题栏里；浏览器里仍放在顶栏
@@ -1182,7 +1186,7 @@ function heroNode() {
     html: HERO_SVG,
     onclick: () => newSession(),
   });
-  hero.append(el('span', { class: 'hero-hint' }, '开始新对话 · Ctrl+N'));
+  hero.append(el('span', { class: 'hero-hint' }, '点击开始新对话 · Ctrl+N'));
   return el('div', { class: 'hero-wrap' }, hero);
 }
 
@@ -1601,18 +1605,18 @@ function composer() {
         el('span', { class: 'hint-line' }, 'Ctrl+K 命令 · Ctrl+Enter 发送'),
         sendBtn),
       el('div', { class: 'composer-selectors composer-selectors-primary' },
-        el('label', { class: 'sel' }, el('span', {}, '模式'), modeSelect),
-        el('label', { class: 'sel' }, el('span', {}, '模型'), modelSelect),
-        el('label', { class: 'sel' }, el('span', {}, '工作区'), workspaceChip),
+        el('label', { class: 'sel', title: '工作模式' }, el('span', {}, '模式'), modeSelect),
+        el('label', { class: 'sel', title: '模型' }, el('span', {}, '模型'), modelSelect),
+        el('label', { class: 'sel', title: '工作区' }, el('span', {}, '工作区'), workspaceChip),
+        el('label', { class: 'sel', title: '权限' }, el('span', {}, '权限'), permissionSelect),
+        el('label', { class: 'sel', title: '推理强度' }, el('span', {}, '推理'), effortSelect),
+        el('span', { class: 'spacer' }),
         el('button', {
           class: 'agent-badge',
           type: 'button',
           title: '打开 Agent 配置',
           onclick: () => go('editor'),
-        }, `Agent · ${state.agents[sessionMode()]?.backend || 'llm'}`)),
-      el('div', { class: 'composer-selectors composer-selectors-secondary' },
-        el('label', { class: 'sel' }, el('span', {}, '权限'), permissionSelect),
-        el('label', { class: 'sel' }, el('span', {}, '推理'), effortSelect))),
+        }, `Agent · ${state.agents[sessionMode()]?.backend || 'llm'}`))),
     el('div', { class: 'hint-line' }, state.chat.running ? '执行中…' : '')));
   setTimeout(() => textarea.focus(), 0);
   return box;
@@ -3609,11 +3613,10 @@ const MENUS = {
   },
   app: {
     label: '应用',
-    items: [
-      { label: '对话', run: () => go('chat') },
-      { label: '任务图', run: () => go('graph') },
-      { label: '运行视图', run: () => go('runs') },
+    items: () => [
       { label: 'Agent 配置', run: () => go('editor') },
+      { label: '任务图', run: () => go('graph') },
+      ...(longTaskStarted() ? [{ label: '运行视图', run: () => go('runs') }] : []),
       { sep: true },
       { label: '打开工作区', run: () => desktopCall('openWorkspace') },
       { label: '重启 agent 服务', run: () => desktopCall('restart') },
@@ -3624,8 +3627,6 @@ const MENUS = {
     label: '设置',
     items: [
       { label: '应用设置', shortcut: 'Ctrl+,', run: () => go('settings') },
-      { label: 'Agent 配置', run: () => go('editor') },
-      { label: '会话信息', run: showSessionInfo },
       { sep: true },
       { label: '关于 ChangZheng ADM', run: () => desktopCall('about') },
     ],
@@ -3645,13 +3646,14 @@ function openMenu(key, anchor) {
   closeMenu();
   const menu = MENUS[key];
   if (!menu || !anchor) return;
+  const items = typeof menu.items === 'function' ? menu.items() : menu.items;
   const rect = anchor.getBoundingClientRect();
   const panel = el('div', {
     class: 'tb-pop',
     style: `left:${Math.round(rect.left)}px; top:${Math.round(rect.bottom + 6)}px`,
   },
     el('div', { class: 'tb-pop-label' }, menu.label),
-    ...menu.items.map((item) => item.sep
+    ...items.map((item) => item.sep
       ? el('div', { class: 'tb-pop-sep' })
       : el('button', {
           class: 'tb-pop-item',
@@ -3720,7 +3722,7 @@ function installTitlebar() {
     ondblclick: () => controlWindow('maximize'),
   },
     el('button', { class: 'tb-icon', title: '收起/展开侧栏 (Ctrl+B)', html: ICON_PANEL, onclick: toggleSidebar }),
-    el('nav', { class: 'tb-menus' }, ...['session', 'app', 'edit', 'settings'].map((key) =>
+    el('nav', { class: 'tb-menus' }, ...['session', 'app', 'settings', 'edit'].map((key) =>
       el('button', {
         class: 'tb-menu-btn',
         'data-menu': key,
@@ -3752,7 +3754,6 @@ const SETTINGS_SECTION_IDS = {
   界面: 'settings-ui',
   工作区: 'settings-general',
   模型: 'settings-model',
-  Agent: 'settings-agent',
   更新: 'settings-update',
   关于: 'settings-about',
 };
@@ -4567,10 +4568,6 @@ function renderAppSettings() {
       draft.apiKey ? '会保存在本机配置里' : '当前为空：不联网，只验证界面与工具链路'),
     settingsRow('Base URL', settingsInput(draft.baseUrl || '', (value) => { draft.baseUrl = value; })),
     settingsRow('模型名', settingsInput(draft.model || '', (value) => { draft.model = value; }, { placeholder: '留空 = 用各模式 agent 里的 model' })),
-  ]));
-
-  inner.append(settingsGroup(t('settings.agent', 'Agent'), '模型、工具、边界与上下文在「Agent」页按模式配置', [
-    el('span', { class: 'hint-line' }, '不再使用 profiles.json；每个模式一份 agent，在「Agent」页改。'),
   ]));
 
   inner.append(settingsGroup(t('settings.update', '更新'), '检查 latest.json，下载并通过 sha256 校验后覆盖安装', [

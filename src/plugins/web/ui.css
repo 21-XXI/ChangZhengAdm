@@ -945,3 +945,10 @@ textarea.mono, pre.mono { font-family: var(--mh-mono); font-size: var(--mh-code-
 .plugin-row { padding: 15px 16px; gap: 16px; }
 .settings-hero p { line-height: 1.65; }
 .empty { padding: 18px 16px; line-height: 1.7; }
+
+/* DSH 式输入区：模式/模型/工作区/权限/推理收纳为一行，Agent 靠右 */
+.composer-selectors .spacer { flex: 1; }
+.composer-selectors-primary { gap: 8px; align-items: center; }
+.composer-selectors-primary .sel { gap: 4px; }
+.composer-selectors-primary select { max-width: 168px; }
+.composer-selectors-primary .agent-badge { margin-left: 0; }

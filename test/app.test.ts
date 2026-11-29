@@ -710,7 +710,7 @@ const byClass = (node: any, className: string) => findAll(node, (item) => item.c
 const byText = (node: any, className: string, text: string) =>
   findAll(node, (item) => item.className === className && flatten(item).includes(text));
 
-test('桌面壳：侧栏品牌用标题图字标，标题条是 会话 / 应用 / 编辑 / 设置 + 窗口按钮', async () => {
+test('桌面壳：侧栏品牌用标题图字标，标题条是 会话 / 应用 / 设置 / 编辑 + 窗口按钮', async () => {
   const bridge = makeDesktopBridge();
   const { context, elements } = await boot({ adm: bridge });
   const body = bodyOf(context);
@@ -728,7 +728,7 @@ test('桌面壳：侧栏品牌用标题图字标，标题条是 会话 / 应用 
   assert.ok(newSession && flatten(newSession).includes('新会话'), '侧栏应有新会话按钮');
 
   const buttons = byClass(bar, 'tb-menu-btn').map((node: any) => flatten(node).trim());
-  assert.deepEqual(buttons, ['会话', '应用', '编辑', '设置']);
+  assert.deepEqual(buttons, ['会话', '应用', '设置', '编辑']);
 
   // 标题跟随视图
   const title = findAll(bar, (node) => node.id === 'tb-title')[0];
@@ -778,6 +778,31 @@ test('标题栏菜单：编辑动作走 preload；设置打开应用内设置页
   const saved = bridge.calls.find((call) => call[0] === 'saveConfig');
   assert.ok(saved, '应调用 saveConfig');
   assert.equal(saved[1].workspace, 'C:/ws');
+});
+
+test('菜单：Agent 只在应用；设置只保留应用设置与关于', async () => {
+  const bridge = makeDesktopBridge();
+  const { context, elements } = await boot({ adm: bridge });
+  const body = bodyOf(context);
+
+  byText(body, 'tb-menu-btn', '应用')[0].click();
+  await tick();
+  const appPop = byClass(body, 'tb-pop').pop();
+  const appItems = findAll(appPop, (node) => node.className === 'tb-pop-item').map((node) => flatten(node));
+  assert.ok(appItems.some((text) => text.includes('Agent 配置')), '应用菜单应有 Agent 配置');
+  assert.ok(!appItems.some((text) => text.includes('运行视图')), '未启动长程任务时不显示运行视图');
+
+  byText(body, 'tb-menu-btn', '设置')[0].click();
+  await tick();
+  const settingsPop = byClass(body, 'tb-pop').pop();
+  const settingsItems = findAll(settingsPop, (node) => node.className === 'tb-pop-item').map((node) => flatten(node));
+  assert.equal(settingsItems.length, 2, `设置菜单只保留两项：${settingsItems.join(' / ')}`);
+  assert.ok(settingsItems[0].includes('应用设置'));
+  assert.ok(settingsItems[1].includes('关于'));
+
+  const sidebarText = flatten(elements['#sidebar']);
+  assert.ok(!sidebarText.includes('运行视图'), '未启动长程任务时侧栏不显示运行视图');
+  assert.ok(!sidebarText.includes('编排'), '未启动长程任务时侧栏不显示编排');
 });
 
 test('浏览器模式不渲染标题栏（同一份页面要能直接开）', async () => {
