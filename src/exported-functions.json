@@ -139,7 +139,8 @@
     "backendsPath",
     "discoverBackends",
     "loadBackends",
-    "resolveCommand"
+    "resolveCommand",
+    "spawnArgsFor"
   ],
   "plugins/agent-router/console.ts": [
     "stripAnsi"

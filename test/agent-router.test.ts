@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   AgentRouter,
+  ExternalLlmAdapter,
   discoverBackends,
   resolveCommand,
   type AgentRouterOptions,
@@ -119,6 +120,33 @@ test('外部 agent：doubao 后端文本输出走同一壳适配器', async () =
   const result = await router.run({ backend: 'doubao', prompt: '你好', cwd: dir, approveNetwork: async () => {} });
   assert.equal(result.text, 'DOUBAO_OK\n');
   assert.equal(result.exitCode, 0);
+});
+
+test('外部 agent 模式：不注入 harness system prompt，使用会话 cwd', async () => {
+  const dir = tempDir();
+  fakeExecutable(dir);
+  let seenArgs: string[] = [];
+  const router = new AgentRouter(dir, {
+    pathEnv: dir,
+    backends: {
+      doubao: { command: 'fake-agent', args: ['-p', '{prompt}'], output: 'text', network: 'host', timeoutMs: 200 },
+    },
+    spawn: fakeSpawn({ stdout: '外部模式成功\n', code: 0 }, (_command, args) => { seenArgs = args; }),
+  });
+  const adapter = new ExternalLlmAdapter(router, 'doubao', 'read-only', 20, async () => {}, async () => {});
+  const chunks: string[] = [];
+  for await (const chunk of adapter.stream({
+    model: 'doubao',
+    signal: new AbortController().signal,
+    messages: [
+      { role: 'system', content: 'HARNESS_ONLY_SYSTEM_PROMPT' },
+      { role: 'user', content: '只回复四个字' },
+    ],
+  })) {
+    if (chunk.kind === 'text') chunks.push(chunk.delta);
+  }
+  assert.equal(chunks.join(''), '外部模式成功\n');
+  assert.deepEqual(seenArgs, ['-p', 'user: 只回复四个字']);
 });
 
 test('外部 CLI：参数占位符、网络审批、codex JSONL 解析', async () => {

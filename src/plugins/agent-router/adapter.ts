@@ -175,6 +175,24 @@ export function resolveCommand(command: string, pathEnv = process.env.PATH ?? ''
   return null;
 }
 
+/** Windows 上 npm 安装的 CLI 是 .cmd/.ps1，spawn 不能直接执行 */
+export function spawnArgsFor(command: string, args: string[]): { command: string; args: string[] } {
+  if (process.platform !== 'win32') return { command, args };
+  if (/\.ps1$/i.test(command)) {
+    return {
+      command: 'powershell.exe',
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', command, ...args],
+    };
+  }
+  if (/\.(cmd|bat)$/i.test(command)) {
+    return {
+      command: process.env.ComSpec || 'cmd.exe',
+      args: ['/d', '/s', '/c', command, ...args],
+    };
+  }
+  return { command, args };
+}
+
 export function discoverBackends(cwd: string, options: { pathEnv?: string } = {}): Record<string, BackendConfig> {
   const configured = loadBackends(cwd);
   const discovered: Record<string, BackendConfig> = { ...configured };
@@ -249,7 +267,7 @@ export interface RunResult {
 
 export class AgentRouter {
   private backends: Record<string, BackendConfig>;
-  private cwd: string;
+  readonly cwd: string;
   private spawnImpl: typeof spawn;
   private pathEnv?: string;
 
@@ -271,7 +289,8 @@ export class AgentRouter {
   async run(options: RunOptions): Promise<RunResult> {
     const backend = this.backends[options.backend];
     if (!backend) throw new HarnessError('AGENT_BACKEND_NOT_FOUND', `没有配置 agent 后端：${options.backend}（检查 .harness/agent-backends.json）`);
-    if (!resolveCommand(backend.command, this.pathEnv)) {
+    const resolved = resolveCommand(backend.command, this.pathEnv);
+    if (!resolved) {
       throw new HarnessError('AGENT_BACKEND_NOT_FOUND', `找不到可执行文件：${backend.command}（PATH 或 agent-backends.json 的 command）`);
     }
     if (backend.network === 'host') await options.approveNetwork?.();
@@ -281,6 +300,7 @@ export class AgentRouter {
       .replaceAll('{cwd}', options.cwd)
       .replaceAll('{sandbox}', options.sandbox ?? 'read-only'));
     const started = Date.now();
+    const spawnTarget = spawnArgsFor(resolved, args);
 
     return await new Promise<RunResult>((resolve, reject) => {
       const spawnOptions: SpawnOptions = {
@@ -289,7 +309,7 @@ export class AgentRouter {
         stdio: [options.interactive ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         windowsHide: true,
       };
-      const child = this.spawnImpl(backend.command, args, spawnOptions) as ChildProcess;
+      const child = this.spawnImpl(spawnTarget.command, spawnTarget.args, spawnOptions) as ChildProcess;
       options.onProcess?.(child);
       let text = '';
       let stderr = '';
@@ -373,11 +393,16 @@ export class ExternalLlmAdapter implements LlmAdapter {
 
   async *stream(req: LlmRequest): AsyncGenerator<StreamChunk, void, unknown> {
     if (this.sandbox !== 'read-only') await this.approve?.(this.sandbox);
-    const messages = req.messages.slice(-this.history).map((message) => {
-      const role = message.role === 'assistant' ? 'assistant' : message.role === 'system' ? 'system' : 'user';
-      return `${role}: ${typeof message.content === 'string' ? message.content : ''}`;
-    });
-    const prompt = `${messages.join('\n\n')}\n\nuser: 请执行上面的任务。`;
+    // 外部 CLI 有自己的 system prompt/工具；不要把 harness 的 system prompt 注入，
+    // 否则 Codex/Doubao 等会按 harness 工具协议尝试调用并不存在的工具。
+    const messages = req.messages
+      .filter((message) => message.role !== 'system')
+      .slice(-this.history)
+      .map((message) => {
+        const role = message.role === 'assistant' ? 'assistant' : 'user';
+        return `${role}: ${typeof message.content === 'string' ? message.content : ''}`;
+      });
+    const prompt = messages.join('\n\n');
     const queue: string[] = [];
     let finished = false;
     let failure: unknown = null;
@@ -386,7 +411,7 @@ export class ExternalLlmAdapter implements LlmAdapter {
     const task = this.router.run({
       backend: this.backend,
       prompt,
-      cwd: process.cwd(),
+      cwd: this.router.cwd,
       sandbox: this.sandbox,
       signal: req.signal,
       approveNetwork: this.approveNetwork,
