@@ -673,18 +673,15 @@ function renderSidebar() {
   renderList(list);
   box.append(list);
 
-  box.append(
-    el('div', { class: 'sidebar-foot' },
-      el('div', { class: 'nav nav-bottom' },
-        navItem('settings')),
-      state.advancedInfo
-        ? el('div', { class: 'env-chip' },
-            state.workspace
-              ? `${state.workspace.title} · ${state.env ? state.env.env.shell.kind : '…'}`
-              : (state.env ? `${state.env.env.shell.kind} · ${state.env.env.packageManager ?? '无包管理器'}` : '探测中…'))
-        : null,
-    ),
-  );
+  if (state.advancedInfo) {
+    box.append(
+      el('div', { class: 'sidebar-foot' },
+        el('div', { class: 'env-chip' },
+          state.workspace
+            ? `${state.workspace.title} · ${state.env ? state.env.env.shell.kind : '…'}`
+            : (state.env ? `${state.env.env.shell.kind} · ${state.env.env.packageManager ?? '无包管理器'}` : '探测中…'))),
+    );
+  }
 }
 
 function listLabel() {
@@ -1186,7 +1183,6 @@ function heroNode() {
     html: HERO_SVG,
     onclick: () => newSession(),
   });
-  hero.append(el('span', { class: 'hero-hint' }, '点击开始新对话 · Ctrl+N'));
   return el('div', { class: 'hero-wrap' }, hero);
 }
 

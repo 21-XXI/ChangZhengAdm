@@ -803,6 +803,7 @@ test('菜单：Agent 只在应用；设置只保留应用设置与关于', async
   const sidebarText = flatten(elements['#sidebar']);
   assert.ok(!sidebarText.includes('运行视图'), '未启动长程任务时侧栏不显示运行视图');
   assert.ok(!sidebarText.includes('编排'), '未启动长程任务时侧栏不显示编排');
+  assert.equal(findAll(elements['#sidebar'], (node) => node.className === 'sidebar-foot').length, 0, '侧栏底部不再保留设置/环境入口');
 });
 
 test('浏览器模式不渲染标题栏（同一份页面要能直接开）', async () => {
@@ -820,7 +821,7 @@ test('新对话：像素艺术字主视觉，点字标或艺术字都开新会�
 
   const hero = findAll(main, (node) => node.className === 'hero-art')[0];
   assert.ok(hero, '空对话应渲染艺术字主视觉');
-  assert.ok(flatten(hero).includes('点击开始新对话'), '艺术字下面应有提示');
+  assert.ok(!flatten(hero).includes('点击开始新对话'), '艺术字下面不再显示新建提示');
   assert.ok(String(hero.innerHTML).includes('hero-svg'), '应使用点阵 SVG，而不是普通文字');
   assert.ok(String(hero.innerHTML).includes('hero-line-2'), '第二行应有独立颜色');
 
