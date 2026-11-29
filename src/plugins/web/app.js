@@ -454,10 +454,6 @@ const state = {
   providersLoading: false,
   externalConsole: { available: null, runId: null, text: '', status: 'idle', error: '', es: null, history: null, interactive: false },
   pty: { available: null, runId: null, text: '', raw: '', status: 'idle', error: '', es: null, runs: null, term: null, fit: null },
-  externalApps: null,
-  externalAppActive: null,
-  externalAppShot: null,
-  externalAppTimer: null,
   plugins: [],
   commands: [],
   pluginRoot: '',
@@ -589,9 +585,6 @@ function viewFromPath() {
 }
 
 function go(view) {
-  if (state.view === 'settings' && view !== 'settings' && state.externalAppActive) {
-    void stopExternalApp(true);
-  }
   state.view = view;
   history.pushState({}, '', VIEW_PATH[view] ?? '/');
   render();
@@ -4494,132 +4487,6 @@ function ptySection() {
   return wrap;
 }
 
-async function loadExternalApps() {
-  if (!window.adm?.externalApps) {
-    state.externalApps = [];
-    return;
-  }
-  try {
-    const data = await window.adm.externalApps();
-    state.externalApps = data.apps || [];
-  } catch (error) {
-    state.externalApps = [];
-    toast(error.message, true);
-  }
-  renderMain();
-}
-
-function externalAppBounds() {
-  const host = document.getElementById('external-app-host');
-  if (!host) return null;
-  const rect = host.getBoundingClientRect();
-  return { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) };
-}
-
-function watchExternalAppPosition() {
-  if (state.externalAppTimer) clearInterval(state.externalAppTimer);
-  state.externalAppTimer = setInterval(() => {
-    if (!state.externalAppActive) return;
-    const bounds = externalAppBounds();
-    if (bounds) void window.adm.externalAppMove({ id: state.externalAppActive, bounds }).catch(() => {});
-  }, 600);
-}
-
-async function startExternalApp(app) {
-  const bounds = externalAppBounds();
-  if (!bounds) {
-    toast('先打开外部应用面板', true);
-    return;
-  }
-  try {
-    await window.adm.externalAppStart({ id: app.id, bounds });
-    state.externalAppActive = app.id;
-    state.externalAppShot = null;
-    watchExternalAppPosition();
-    toast(`${app.title} 已嵌入；窗口大小会跟随占位区域`);
-    renderMain();
-  } catch (error) {
-    toast(error.message, true);
-  }
-}
-
-async function stopExternalApp(detachOnly = false) {
-  if (!state.externalAppActive) return;
-  const id = state.externalAppActive;
-  if (state.externalAppTimer) {
-    clearInterval(state.externalAppTimer);
-    state.externalAppTimer = null;
-  }
-  try {
-    if (detachOnly) await window.adm.externalAppDetach({ id });
-    else await window.adm.externalAppStop({ id });
-  } catch (error) {
-    toast(error.message, true);
-  }
-  state.externalAppActive = null;
-  renderMain();
-}
-
-async function screenshotExternalApp() {
-  if (!state.externalAppActive) return;
-  try {
-    const data = await window.adm.externalAppScreenshot({ id: state.externalAppActive });
-    state.externalAppShot = data;
-    renderMain();
-  } catch (error) {
-    toast(error.message, true);
-  }
-}
-
-function externalAppsSection() {
-  const wrap = el('div', { class: 'settings-group' });
-  if (!window.adm?.externalApps) return wrap;
-  wrap.append(el('div', { class: 'settings-head' },
-    el('h2', {}, '外部应用'),
-    el('span', { class: 'hint-line' }, '桌面端专用：把 Codex 等外部窗口嵌进壳里')));
-  if (state.externalApps === null) {
-    loadExternalApps();
-    wrap.append(el('div', { class: 'empty' }, '正在探测外部应用…'));
-    return wrap;
-  }
-  if (state.externalApps.length === 0) {
-    wrap.append(el('div', { class: 'empty' }, '未发现 Codex 桌面端；可在 config.json 的 externalApps 里配置 command/args。'));
-    return wrap;
-  }
-  const list = el('div', { class: 'plugin-list' });
-  for (const app of state.externalApps) {
-    const active = state.externalAppActive === app.id;
-    list.append(el('div', { class: 'plugin-row' },
-      el('div', { class: 'plugin-main' },
-        el('div', { class: 'plugin-title' },
-          el('span', {}, app.title || app.id),
-          app.detected ? el('span', { class: 'chip' }, '已发现') : el('span', { class: 'chip', 'data-tone': 'warn' }, '未找到')),
-        el('div', { class: 'hint-line' }, app.command || '')),
-      el('div', { class: 'settings-inline' },
-        el('button', { class: 'send-btn', type: 'button', disabled: active ? 'disabled' : null, onclick: () => startExternalApp(app) }, '嵌入'),
-        el('button', { class: 'ghost-btn', type: 'button', disabled: active ? null : 'disabled', onclick: () => screenshotExternalApp() }, '截图'),
-        el('button', { class: 'ghost-btn', type: 'button', disabled: active ? null : 'disabled', onclick: () => stopExternalApp(true) }, '分离'),
-        el('button', { class: 'ghost-btn', type: 'button', disabled: active ? null : 'disabled', onclick: () => stopExternalApp(false) }, '关闭'))));
-  }
-  wrap.append(list);
-  wrap.append(el('div', {
-    id: 'external-app-host',
-    style: 'height:420px;border-radius:12px;border:1px dashed rgba(127,127,127,.35);margin-top:10px;background:rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;color:rgba(180,180,180,.7);',
-  }, state.externalAppActive ? '外部应用窗口覆盖此区域' : '嵌入后，外部窗口会覆盖这里'));
-  if (state.externalAppShot) {
-    wrap.append(el('div', { class: 'settings-head' }, el('h2', {}, '截图')),
-      el('img', { src: state.externalAppShot.dataUrl, style: 'max-width:100%;border-radius:8px;border:1px solid rgba(127,127,127,.25);' }),
-      el('div', { class: 'hint-line' }, state.externalAppShot.path || ''));
-  }
-  if (state.externalAppActive) {
-    setTimeout(() => {
-      const bounds = externalAppBounds();
-      if (bounds) void window.adm.externalAppMove({ id: state.externalAppActive, bounds }).catch(() => {});
-    }, 0);
-  }
-  return wrap;
-}
-
 function renderAppSettings() {
   const wrap = el('div', { class: 'panel settings-panel' });
   const inner = el('div', { class: 'panel-inner settings-inner' });
@@ -4659,8 +4526,6 @@ function renderAppSettings() {
   inner.append(el('div', { class: 'settings-hero' },
     el('h1', {}, t('settings.title', '设置')),
     el('p', {}, t('settings.subtitle', '改完保存会重启 agent 服务；工作区里的会话与账本都不会丢。'))));
-
-  inner.append(externalAppsSection());
 
   inner.append(settingsGroup(t('settings.workspace', '工作区'), 'agent 的读写边界与数据落点', [
     settingsRow('工作区目录', el('div', { class: 'settings-inline' },

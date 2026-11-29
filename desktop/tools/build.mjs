@@ -175,18 +175,6 @@ async function main() {
   }
 
   log('[5/6] 准备品牌资源与桌面壳');
-  const toolsOut = join(outDir, 'resources', 'tools');
-  mkdirSync(toolsOut, { recursive: true });
-  const csc = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe';
-  if (existsSync(csc)) {
-    execFileSync(csc, [
-      '/nologo', '/target:exe', `/out:${join(toolsOut, 'embed-helper.exe')}`,
-      '/r:System.Drawing.dll', join(repoRoot, 'desktop', 'tools', 'embed-helper.cs'),
-    ], { windowsHide: true });
-  } else {
-    log('警告：找不到 csc.exe，跳过 embed-helper（外部应用嵌入不可用）');
-  }
-
   const assetsOut = join(outDir, 'resources', 'assets');
   mkdirSync(assetsOut, { recursive: true });
   const iconPng = mustExist(join(repoRoot, 'resource', 'icon', 'icon_512.png'), '图标');

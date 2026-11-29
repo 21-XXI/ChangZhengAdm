@@ -13,7 +13,6 @@
 desktop/
   app/                 Electron 主进程与页面（会被打成 resources/app.asar）
     main.js            起服务、开窗口、菜单、设置 IPC、窗口控制、错误页
-    external-apps.js   外部桌面应用嵌入：启动/查找窗口/SetParent/移动/截图/关闭
     preload.js         contextBridge：window.adm
     splash.html        启动页（标题图 + 背景图 + 状态）
     settings.html      设置窗口（仅启动失败页兜底；正常走应用内 /settings）
@@ -24,8 +23,6 @@ desktop/
     fetch-electron.mjs 下载并解压干净 Electron（带缓存）
     asar.mjs           零依赖 asar 打包器
     build.mjs          组装 dist/ChangZheng ADM/ + 安装包 + latest.json
-    embed-helper.cs    Win32 窗口嵌入/移动/截图/深色 helper（构建时用 csc 编译）
-    external-apps-util.js 句柄转换/Codex 路径探测/窗口选择
     build-installer.mjs 编译 Setup/Uninstall，追加 ZIP 载荷，产出 Setup.exe
     patch-exe.mjs      rcedit 写 exe 图标组与版本信息
     dev.mjs            开发模式（直接跑 app/，不打包）
@@ -78,29 +75,6 @@ $node = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependenci
 ```powershell
 & $node desktop\tools\dev.mjs
 ```
-
-## 外部桌面应用嵌入（Windows）
-
-设置页「外部应用」可以把 Codex 桌面端等原生窗口嵌进 Electron 壳：
-
-- 自动探测常见 Codex 安装路径；也可以在 `config.json` 里配置：
-  ```json
-  "externalApps": [
-    {
-      "id": "codex",
-      "title": "Codex 桌面端",
-      "command": "C:\\Users\\me\\AppData\\Local\\Programs\\codex\\Codex.exe",
-      "args": [],
-      "windowTitle": "Codex",
-      "dark": true
-    }
-  ]
-  ```
-- 启动后用 Win32 `SetParent` 嵌入主窗口，按页面占位区域移动/缩放；每次渲染/滚动会重新对齐。
-- 深色主题：对支持的窗口设置 `DWMWA_USE_IMMERSIVE_DARK_MODE`；壳自身主题不变。
-- 截图：`PrintWindow(PW_RENDERFULLCONTENT)` 保存到 `%APPDATA%/ChangZheng ADM/screenshots/` 并在页面预览。
-- 生命周期：关闭 → detach + WM_CLOSE；分离 → 只 detach；退出应用 → detach（不误关未保存窗口）。
-- 限制：Windows 专用；GPU 加速窗口的 PrintWindow 可能截到黑屏；Codex 路径是启发式探测。
 
 ## 运行期
 

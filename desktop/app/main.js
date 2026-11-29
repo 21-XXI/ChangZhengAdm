@@ -15,7 +15,6 @@
 
 const { app, BrowserWindow, Tray, Menu, dialog, ipcMain, shell, protocol, net, screen } = require('electron');
 const updater = require('./updater.js');
-const externalApps = require('./external-apps.js');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -35,7 +34,6 @@ let serverProcess = null;
 let serverUrl = null;
 let serverError = '';
 let quitting = false;
-let externalAppsHandle = null;
 let boundsTimer = null;
 
 /* ------------------------------- 路径与配置 ------------------------------- */
@@ -838,9 +836,6 @@ function buildMenu() {
 
 function registerIpc() {
   ipcMain.handle('config:get', () => loadConfig());
-  if (!externalAppsHandle) {
-    externalAppsHandle = externalApps.register({ getMainWindow: () => mainWindow, getConfig: loadConfig });
-  }
   ipcMain.handle('app:check-updates', () => checkForUpdates(true));
   ipcMain.handle('update:state', () => ({
     version: app.getVersion(),
@@ -996,11 +991,6 @@ if (!allowMultiple && !hasLock) {
 
 app.on('before-quit', () => {
   quitting = true;
-  try {
-    externalAppsHandle?.stopAll();
-  } catch {
-    // 外部应用清理失败不阻塞退出
-  }
   void stopServer();
 });
 
