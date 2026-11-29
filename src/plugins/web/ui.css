@@ -991,10 +991,10 @@ textarea.mono, pre.mono { font-family: var(--mh-mono); font-size: var(--mh-code-
 .card-flip {
   position: relative; width: min(270px, 64vw); aspect-ratio: 3 / 4;
   transform-style: preserve-3d; transition: transform .75s cubic-bezier(.2,.8,.2,1);
-  transform: rotateY(180deg); cursor: pointer;
+  transform: rotateY(0deg); cursor: pointer;
   filter: drop-shadow(0 20px 38px rgba(0,0,0,.55));
 }
-.card-flip[data-flipped="1"] { transform: rotateY(0deg); }
+.card-flip[data-flipped="1"] { transform: rotateY(180deg); }
 .card-flip.card-back-gold { filter: drop-shadow(0 0 16px rgba(232,190,91,.32)) drop-shadow(0 20px 38px rgba(0,0,0,.55)); }
 .card-face, .card-back {
   position: absolute; inset: 0; border-radius: 14px; overflow: hidden;
@@ -1002,7 +1002,8 @@ textarea.mono, pre.mono { font-family: var(--mh-mono); font-size: var(--mh-code-
   border: 1px solid rgba(255,255,255,.18); background: #250d0f;
 }
 .card-face img, .card-back img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.card-back { transform: rotateY(180deg); }
+.card-face { transform: rotateY(180deg); }
+.card-back { transform: rotateY(0deg); }
 .card-back-star {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   color: rgba(255, 235, 210, .18); font-size: 92px; pointer-events: none;

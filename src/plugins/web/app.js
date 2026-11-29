@@ -456,6 +456,7 @@ const state = {
   externalConsole: { available: null, runId: null, text: '', status: 'idle', error: '', es: null, history: null, interactive: false },
   pty: { available: null, runId: null, text: '', raw: '', status: 'idle', error: '', es: null, runs: null, term: null, fit: null },
   cards: null,
+  cardsLoading: false,
   cardReveal: null,
   heroClicks: 0,
   plugins: [],
@@ -576,7 +577,7 @@ function longTaskStarted() {
 
 /* ---------------------------------- 路由 ---------------------------------- */
 
-const VIEW_PATH = { chat: '/', graph: '/graph', runs: '/runs', editor: '/editor', settings: '/settings', plugins: '/plugins', memory: '/memory' };
+const VIEW_PATH = { chat: '/', graph: '/graph', runs: '/runs', editor: '/editor', settings: '/settings', plugins: '/plugins', memory: '/memory', cards: '/cards' };
 const VIEW_TITLE = {
   chat: t('nav.chat', '对话'),
   graph: t('nav.graph', '任务图'),
@@ -585,6 +586,7 @@ const VIEW_TITLE = {
   settings: t('nav.settings', '设置'),
   plugins: t('nav.plugins', '插件'),
   memory: t('nav.memory', '记忆'),
+  cards: '卡册',
 };
 
 function viewFromPath() {
@@ -595,6 +597,7 @@ function viewFromPath() {
   if (path === '/settings') return 'settings';
   if (path === '/plugins') return 'plugins';
   if (path === '/memory') return 'memory';
+  if (path === '/cards') return 'cards';
   return 'chat';
 }
 
@@ -604,6 +607,7 @@ function go(view) {
   render();
   if (view === 'plugins') void loadPlugins();
   if (view === 'memory') void loadMemory();
+  if (view === 'cards') void loadCards();
 }
 
 window.addEventListener('popstate', () => { state.view = viewFromPath(); render(); });
@@ -641,8 +645,8 @@ function renderSidebar() {
   }
 
   const nav = el('div', { class: 'nav' });
-  const counts = { chat: state.sessions.length, runs: state.runs.length, memory: state.memory?.summary?.total ?? 0 };
-  const glyphs = { chat: '◍', runs: '▤', graph: '◇', editor: '⌘', memory: '◈', plugins: '▦', settings: '⚙' };
+  const counts = { chat: state.sessions.length, runs: state.runs.length, memory: state.memory?.summary?.total ?? 0, cards: state.cards?.cards?.length ?? 0 };
+  const glyphs = { chat: '◍', runs: '▤', graph: '◇', editor: '⌘', memory: '◈', cards: '▣', plugins: '▦', settings: '⚙' };
   const navItem = (view) => el('div', {
     class: 'nav-item',
     'data-active': view === state.view ? '1' : '0',
@@ -654,7 +658,7 @@ function renderSidebar() {
 
   nav.append(el('div', { class: 'nav-group' },
     el('div', { class: 'nav-label' }, '工作'),
-    ...['chat', ...(longTaskStarted() ? ['runs'] : []), 'memory', 'plugins'].map(navItem)));
+    ...['chat', ...(longTaskStarted() ? ['runs'] : []), 'memory', 'cards', 'plugins'].map(navItem)));
   if (longTaskStarted()) {
     nav.append(el('div', { class: 'nav-group' },
       el('div', { class: 'nav-label' }, '编排'),
@@ -688,7 +692,7 @@ function renderSidebar() {
 }
 
 function listLabel() {
-  return { chat: '会话', graph: '任务图', runs: '运行记录', editor: 'Agent', settings: '设置', plugins: '插件', memory: '记忆' }[state.view] || '';
+  return { chat: '会话', graph: '任务图', runs: '运行记录', editor: 'Agent', settings: '设置', plugins: '插件', memory: '记忆', cards: '卡册' }[state.view] || '';
 }
 
 function sessionLabel(session) {
@@ -854,6 +858,7 @@ function renderMain() {
   else if (state.view === 'editor') main.append(renderAgents());
   else if (state.view === 'plugins') main.append(renderPlugins());
   else if (state.view === 'memory') main.append(renderMemory());
+  else if (state.view === 'cards') main.append(renderCards());
   else main.append(renderAppSettings());
 
   const scroller = document.querySelector('.flow') || document.querySelector('.panel');
@@ -3139,6 +3144,38 @@ async function archiveEpisode(episode) {
 }
 
 
+async function loadCards() {
+  if (state.cardsLoading) return;
+  state.cardsLoading = true;
+  try {
+    const data = await api('/api/cards');
+    state.cards = data;
+  } catch (error) {
+    state.cards = { cards: [], faces: [], backs: [], total: 0 };
+    toast(error && error.message ? error.message : String(error), true);
+  } finally {
+    state.cardsLoading = false;
+  }
+  if (state.view === 'cards') renderMain();
+}
+
+function renderCards() {
+  const wrap = el('div', { class: 'panel' });
+  const inner = el('div', { class: 'panel-inner settings-inner' });
+  wrap.append(inner);
+  inner.append(el('div', { class: 'settings-hero' },
+    el('h1', {}, '记忆卡册'),
+    el('p', {}, '学习、归档和彩蛋掉落的卡片都收在这里。点击卡片翻开，看看 agent 留下的寄语。')));
+  if (!state.cards) {
+    void loadCards();
+    inner.append(el('div', { class: 'empty' }, '正在读取卡册…'));
+    return wrap;
+  }
+  const section = cardCollectionSection();
+  if (section) inner.append(section);
+  return wrap;
+}
+
 async function loadMemory() {
   if (state.memoryLoading) return;
   state.memoryLoading = true;
@@ -3740,6 +3777,7 @@ const MENUS = {
       { label: 'Agent 配置', run: () => go('editor') },
       { label: '任务图', run: () => go('graph') },
       ...(longTaskStarted() ? [{ label: '运行视图', run: () => go('runs') }] : []),
+      { label: '卡册', run: () => go('cards') },
       { sep: true },
       { label: '打开工作区', run: () => desktopCall('openWorkspace') },
       { label: '重启 agent 服务', run: () => desktopCall('restart') },
