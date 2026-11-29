@@ -148,26 +148,44 @@ export default {
         const url = new URL(req.url ?? '/', 'http://localhost');
         const id = url.pathname.split('/').filter(Boolean)[3] ?? '';
         let unsubscribe: (() => void) | null = null;
+        let closed = false;
+        const cleanup = () => {
+          if (closed) return;
+          closed = true;
+          unsubscribe?.();
+        };
         try {
           res.writeHead(200, {
             'content-type': 'text/event-stream; charset=utf-8',
             'cache-control': 'no-cache',
             connection: 'keep-alive',
           });
+          res.on('error', cleanup);
+          res.on('close', cleanup);
           unsubscribe = console.subscribe(id, (event) => {
-            res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+            if (closed || res.writableEnded || res.destroyed) {
+              cleanup();
+              return;
+            }
+            try {
+              res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+            } catch {
+              cleanup();
+              return;
+            }
             if ((event.type === 'status' || event.type === 'snapshot') && event.run && event.run.status !== 'running') {
-              res.end();
+              cleanup();
+              if (!res.writableEnded) res.end();
             }
           });
           req.on('close', () => {
-            unsubscribe?.();
+            cleanup();
             if (!res.writableEnded) res.end();
           });
         } catch (error) {
-          if (unsubscribe) unsubscribe();
+          cleanup();
           if (!res.headersSent) sendJson(res, 404, { error: error instanceof Error ? error.message : String(error) });
-          else res.end();
+          else if (!res.writableEnded) res.end();
         }
       },
     });
