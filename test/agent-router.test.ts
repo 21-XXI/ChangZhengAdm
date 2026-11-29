@@ -8,6 +8,7 @@ import {
   ExternalLlmAdapter,
   discoverBackends,
   resolveCommand,
+  spawnArgsFor,
   type AgentRouterOptions,
   type BackendConfig,
 } from '../src/plugins/agent-router/adapter.ts';
@@ -87,6 +88,23 @@ test('PATH 发现与命令解析', () => {
   const discovered = discoverBackends(dir, { pathEnv: dir });
   assert.equal(discovered.custom.command, 'codex');
   assert.equal(discovered.codex.title, 'Codex CLI');
+});
+
+test('Windows npm shim：含空格路径优先走 .ps1，不用 cmd 拆路径', () => {
+  const dir = join(tempDir(), 'with space');
+  mkdirSync(dir, { recursive: true });
+  const cmd = join(dir, 'doubao.cmd');
+  const ps1 = join(dir, 'doubao.ps1');
+  writeFileSync(cmd, '@echo off\r\n', 'ascii');
+  writeFileSync(ps1, 'param([string]$Prompt) $Prompt\r\n', 'utf8');
+  const spec = spawnArgsFor(cmd, ['-p', 'hello world']);
+  if (process.platform === 'win32') {
+    assert.equal(spec.command, 'powershell.exe');
+    assert.ok(spec.args.includes(ps1));
+    assert.deepEqual(spec.args.slice(-2), ['-p', 'hello world']);
+  } else {
+    assert.equal(spec.command, cmd);
+  }
 });
 
 test('opencode/qwen/doubao 自动发现，支持 qwen-code / doubao-cli 别名', () => {

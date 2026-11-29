@@ -185,6 +185,14 @@ export function spawnArgsFor(command: string, args: string[]): { command: string
     };
   }
   if (/\.(cmd|bat)$/i.test(command)) {
+    // npm 同时生成 .ps1；优先用它，避免 cmd.exe 在含空格路径上把命令拆成两段
+    const ps1 = command.replace(/\.(cmd|bat)$/i, '.ps1');
+    if (existsSync(ps1)) {
+      return {
+        command: 'powershell.exe',
+        args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, ...args],
+      };
+    }
     return {
       command: process.env.ComSpec || 'cmd.exe',
       args: ['/d', '/s', '/c', command, ...args],
