@@ -100,8 +100,9 @@ test('Windows npm shim：含空格路径优先走 .ps1，不用 cmd 拆路径', 
   const spec = spawnArgsFor(cmd, ['-p', 'hello world']);
   if (process.platform === 'win32') {
     assert.equal(spec.command, 'powershell.exe');
-    assert.ok(spec.args.includes(ps1));
-    assert.deepEqual(spec.args.slice(-2), ['-p', 'hello world']);
+    const commandLine = spec.args[spec.args.length - 1];
+    assert.ok(commandLine.includes(ps1), '应调用 ps1 shim');
+    assert.ok(commandLine.includes("'hello world'"), '参数应作为 PowerShell 数组传入，保留空格');
   } else {
     assert.equal(spec.command, cmd);
   }

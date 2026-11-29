@@ -55,7 +55,7 @@ test('PTY：npm shim 解析为绝对路径并走 ps1，避免 CreateProcess erro
   const captured = spawned as { file: string; args: string[] };
   if (process.platform === 'win32') {
     assert.equal(captured.file, 'powershell.exe');
-    assert.ok(captured.args.includes(ps1));
+    assert.ok(captured.args[captured.args.length - 1].includes(ps1));
   } else {
     assert.equal(captured.file, ps1);
   }

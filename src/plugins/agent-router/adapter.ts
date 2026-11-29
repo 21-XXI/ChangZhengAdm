@@ -179,19 +179,20 @@ export function resolveCommand(command: string, pathEnv = process.env.PATH ?? ''
 export function spawnArgsFor(command: string, args: string[]): { command: string; args: string[] } {
   if (process.platform !== 'win32') return { command, args };
   if (/\.ps1$/i.test(command)) {
+    // 不用 -File：PowerShell 会把 --output-format 当成自己的参数，
+    // 导致子进程只收到 "text" 之类的残片。用 -Command + 位置参数数组。
+    const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
+    const commandLine = `& ${quote(command)}${args.length ? ` ${args.map(quote).join(' ')}` : ''}`;
     return {
       command: 'powershell.exe',
-      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', command, ...args],
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', commandLine],
     };
   }
   if (/\.(cmd|bat)$/i.test(command)) {
     // npm 同时生成 .ps1；优先用它，避免 cmd.exe 在含空格路径上把命令拆成两段
     const ps1 = command.replace(/\.(cmd|bat)$/i, '.ps1');
     if (existsSync(ps1)) {
-      return {
-        command: 'powershell.exe',
-        args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, ...args],
-      };
+      return spawnArgsFor(ps1, args);
     }
     return {
       command: process.env.ComSpec || 'cmd.exe',
