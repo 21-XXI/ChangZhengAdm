@@ -28,6 +28,7 @@
 ```
 
 - `kind`：`openai`（含 DeepSeek/Kimi/Qwen/GLM/OpenRouter/Ollama/vLLM）、`anthropic`、`gemini`。
+- 内置新增：`opencode`（OpenCode Zen，`OPENCODE_API_KEY`）、`qwen`（百炼兼容模式，`DASHSCOPE_API_KEY`）、`doubao`（火山方舟，`ARK_API_KEY`）。
 - 文件里的供应商会按字段覆盖内置同名项；新增 id 直接可用。
 - 没有 `providers.json` 时保留旧行为：`HARNESS_API_KEY` / `OPENAI_API_KEY` + `HARNESS_BASE_URL`。
 - 本地端点可 `allowNoKey: true`；云端缺 key 会直接报 `MISSING_API_KEY`。

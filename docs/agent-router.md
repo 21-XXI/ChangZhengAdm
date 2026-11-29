@@ -27,6 +27,21 @@
       "args": ["-p", "{prompt}", "--output-format", "stream-json", "--verbose"],
       "output": "claude-jsonl",
       "network": "host"
+    },
+    "opencode": {
+      "command": "opencode",
+      "args": ["run", "{prompt}"],
+      "network": "host"
+    },
+    "qwen": {
+      "command": "qwen",
+      "args": ["--prompt", "{prompt}", "--output-format", "text"],
+      "network": "host"
+    },
+    "doubao": {
+      "command": "doubao",
+      "args": ["-C", "{cwd}", "-p", "{prompt}", "--output-format", "text"],
+      "network": "host"
     }
   }
 }
@@ -34,7 +49,13 @@
 
 占位符：`{prompt}`、`{cwd}`、`{sandbox}`。
 
-**PATH 自动发现**：没有配置文件时，会检查 PATH 中是否存在 `codex` / `claude`；存在就自动可用。文件里的同名条目按字段覆盖内置模板（`command` 可写绝对路径）。
+**PATH 自动发现**：没有配置文件时，会检查 PATH 中是否存在 `codex` / `claude` / `opencode` / `qwen` / `doubao`（含 `qwen-code`、`doubao-cli` 别名）；存在就自动可用。文件里的同名条目按字段覆盖内置模板（`command` 可写绝对路径）。
+
+内置命令：
+
+- `opencode run "{prompt}"`
+- `qwen --prompt "{prompt}" --output-format text`
+- `doubao -C "{cwd}" -p "{prompt}" --output-format text`
 
 ## 使用
 

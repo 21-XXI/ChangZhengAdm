@@ -88,6 +88,39 @@ test('PATH 发现与命令解析', () => {
   assert.equal(discovered.codex.title, 'Codex CLI');
 });
 
+test('opencode/qwen/doubao 自动发现，支持 qwen-code / doubao-cli 别名', () => {
+  const dir = tempDir();
+  fakeExecutable(dir, 'opencode');
+  fakeExecutable(dir, 'qwen-code');
+  fakeExecutable(dir, 'doubao-cli');
+  const discovered = discoverBackends(dir, { pathEnv: dir });
+  assert.equal(discovered.opencode?.command, 'opencode');
+  assert.equal(discovered.qwen?.command, 'qwen-code');
+  assert.equal(discovered.doubao?.command, 'doubao-cli');
+  assert.equal(discovered.doubao?.title, 'Doubao CLI');
+});
+
+test('外部 agent：doubao 后端文本输出走同一壳适配器', async () => {
+  const dir = tempDir();
+  fakeExecutable(dir);
+  const router = new AgentRouter(dir, {
+    pathEnv: dir,
+    backends: {
+      doubao: {
+        command: 'fake-agent',
+        args: ['-p', '{prompt}'],
+        output: 'text',
+        network: 'host',
+        timeoutMs: 200,
+      },
+    },
+    spawn: fakeSpawn({ stdout: 'DOUBAO_OK\n', code: 0 }),
+  });
+  const result = await router.run({ backend: 'doubao', prompt: '你好', cwd: dir, approveNetwork: async () => {} });
+  assert.equal(result.text, 'DOUBAO_OK\n');
+  assert.equal(result.exitCode, 0);
+});
+
 test('外部 CLI：参数占位符、网络审批、codex JSONL 解析', async () => {
   const dir = tempDir();
   fakeExecutable(dir);

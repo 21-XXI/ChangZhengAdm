@@ -86,6 +86,25 @@ export const BUILTIN_PROVIDERS: Record<string, ProviderConfig> = {
     apiKeyEnv: '',
     allowNoKey: true,
   },
+  opencode: {
+    title: 'OpenCode Zen',
+    kind: 'openai',
+    baseUrl: 'https://opencode.ai/zen/v1',
+    apiKeyEnv: 'OPENCODE_API_KEY',
+  },
+  qwen: {
+    title: 'Qwen / 百炼',
+    kind: 'openai',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    apiKeyEnv: 'DASHSCOPE_API_KEY',
+    models: { 'qwen3-coder-plus': { contextWindow: 256_000 } },
+  },
+  doubao: {
+    title: '豆包 / 火山方舟',
+    kind: 'openai',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    apiKeyEnv: 'ARK_API_KEY',
+  },
 };
 
 function validBaseUrl(value: unknown): string | null {

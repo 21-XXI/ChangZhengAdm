@@ -22,6 +22,21 @@
       "baseUrl": "https://generativelanguage.googleapis.com",
       "apiKeyEnv": "GEMINI_API_KEY"
     },
+    "opencode": {
+      "kind": "openai",
+      "baseUrl": "https://opencode.ai/zen/v1",
+      "apiKeyEnv": "OPENCODE_API_KEY"
+    },
+    "qwen": {
+      "kind": "openai",
+      "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "apiKeyEnv": "DASHSCOPE_API_KEY"
+    },
+    "doubao": {
+      "kind": "openai",
+      "baseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+      "apiKeyEnv": "ARK_API_KEY"
+    },
     "local": {
       "kind": "openai",
       "baseUrl": "http://127.0.0.1:11434/v1",

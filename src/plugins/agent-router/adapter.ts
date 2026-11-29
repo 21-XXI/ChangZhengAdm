@@ -73,6 +73,37 @@ export const DEFAULT_BACKENDS: Record<string, BackendConfig> = {
     network: 'host',
     timeoutMs: 20 * 60_000,
   },
+  opencode: {
+    title: 'OpenCode CLI',
+    command: 'opencode',
+    args: ['run', '{prompt}'],
+    output: 'text',
+    network: 'host',
+    timeoutMs: 20 * 60_000,
+  },
+  qwen: {
+    title: 'Qwen Code',
+    command: 'qwen',
+    args: ['--prompt', '{prompt}', '--output-format', 'text'],
+    output: 'text',
+    network: 'host',
+    timeoutMs: 20 * 60_000,
+  },
+  doubao: {
+    title: 'Doubao CLI',
+    command: 'doubao',
+    args: ['-C', '{cwd}', '-p', '{prompt}', '--output-format', 'text'],
+    output: 'text',
+    network: 'host',
+    timeoutMs: 20 * 60_000,
+  },
+};
+
+/** 命令别名：包名/安装方式不同，但仍是同一个 CLI */
+const COMMAND_ALIASES: Record<string, string[]> = {
+  opencode: ['opencode'],
+  qwen: ['qwen', 'qwen-code'],
+  doubao: ['doubao', 'doubao-cli'],
 };
 
 function normalizeBackend(id: string, input: unknown): BackendConfig {
@@ -149,7 +180,9 @@ export function discoverBackends(cwd: string, options: { pathEnv?: string } = {}
   const discovered: Record<string, BackendConfig> = { ...configured };
   for (const [id, template] of Object.entries(DEFAULT_BACKENDS)) {
     if (discovered[id]) continue;
-    if (resolveCommand(template.command, options.pathEnv)) discovered[id] = { ...template };
+    const commands = COMMAND_ALIASES[id] ?? [template.command];
+    const found = commands.find((command) => resolveCommand(command, options.pathEnv));
+    if (found) discovered[id] = { ...template, command: found };
   }
   return discovered;
 }

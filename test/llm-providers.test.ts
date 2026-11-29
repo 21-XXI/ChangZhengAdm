@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HarnessProfile } from '../src/plugins/core/presets/profile.ts';
@@ -37,6 +38,13 @@ async function collect(gen: AsyncGenerator<StreamChunk>): Promise<StreamChunk[]>
 function request(model: string): LlmRequest {
   return { model, messages: [{ role: 'user', content: 'hi' }], signal: new AbortController().signal };
 }
+
+test('内置 opencode/qwen/doubao 供应商', () => {
+  const table = loadProviders(mkdtempSync(join(tmpdir(), 'providers-new-')), {} as NodeJS.ProcessEnv);
+  assert.equal(table.providers.opencode?.baseUrl, 'https://opencode.ai/zen/v1');
+  assert.equal(table.providers.qwen?.apiKeyEnv, 'DASHSCOPE_API_KEY');
+  assert.equal(table.providers.doubao?.baseUrl, 'https://ark.cn-beijing.volces.com/api/v3');
+});
 
 test('供应商配置：内置合并、文件覆盖、env 密钥与 baseUrl 覆盖', () => {
   const cwd = tempCwd();
