@@ -924,3 +924,24 @@ textarea.mono, pre.mono { font-family: var(--mh-mono); font-size: var(--mh-code-
   .snapshot-diff { grid-template-columns: 1fr; }
 }
 
+
+/* ------------------------- 2026 UI 整理：分组导航与舒适留白 ------------------------- */
+.nav { gap: 6px; }
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-group + .nav-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--mh-line); }
+.nav-label {
+  padding: 2px 12px 4px; color: var(--mh-text-faint);
+  font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase;
+}
+.nav-bottom { padding: 0; gap: 2px; }
+.sidebar-foot { padding: 12px 14px; gap: 10px; }
+
+.panel-inner { max-width: 1000px; padding: 24px 28px 36px; gap: 18px; }
+.settings-inner { max-width: 940px; gap: 20px; }
+.settings-group { border-radius: 14px; }
+.settings-head { padding: 13px 16px; }
+.settings-row { padding: 15px 16px; gap: 18px; }
+.settings-label { flex-basis: 180px; }
+.plugin-row { padding: 15px 16px; gap: 16px; }
+.settings-hero p { line-height: 1.65; }
+.empty { padding: 18px 16px; line-height: 1.7; }

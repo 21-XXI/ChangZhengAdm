@@ -428,6 +428,7 @@ const HERO_SVG = `<svg class="hero-svg" viewBox="0 0 116 46" shape-rendering="cr
 <rect x="98" y="40" width="1" height="1"/></g></svg>`;
 const state = {
   view: 'chat',
+  advancedInfo: localStorage.getItem('harness.advanced') === '1',
   collapsed: false,
   sessions: [],
   sessionId: null,
@@ -543,6 +544,12 @@ async function api(path, options = {}) {
 const renderMode = () => localStorage.getItem('renderMode') || 'markdown';
 const md = (node, text) => { node.innerHTML = window.MHRenderers.get(renderMode())(text || ''); return node; };
 const fmt = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : String(n ?? 0));
+const adv = (node) => (state.advancedInfo ? node : null);
+function setAdvancedInfo(value) {
+  state.advancedInfo = Boolean(value);
+  localStorage.setItem('harness.advanced', state.advancedInfo ? '1' : '0');
+  renderMain();
+}
 
 /* -------------------------------- 工作模式 -------------------------------- */
 
@@ -566,7 +573,7 @@ const VIEW_PATH = { chat: '/', graph: '/graph', runs: '/runs', editor: '/editor'
 const VIEW_TITLE = {
   chat: t('nav.chat', '对话'),
   graph: t('nav.graph', '任务图'),
-  runs: t('nav.runs', '运行视图'),
+  runs: t('nav.runs', '任务'),
   editor: t('nav.editor', 'Agent'),
   settings: t('nav.settings', '设置'),
   plugins: t('nav.plugins', '插件'),
@@ -627,16 +634,23 @@ function renderSidebar() {
   }
 
   const nav = el('div', { class: 'nav' });
-  const counts = { chat: state.sessions.length, runs: state.runs.length, plugins: state.plugins.length, memory: state.memory?.summary?.total ?? 0 };
-  const glyphs = { chat: '◍', runs: '▤', plugins: '⚙', memory: '◈' };
-  for (const view of ['chat', 'memory', 'runs', 'plugins']) {
-    nav.append(
-      el('div', {
-        class: 'nav-item', 'data-active': view === state.view ? '1' : '0', onclick: () => go(view),
-      }, el('span', { class: 'glyph' }, glyphs[view]), el('span', {}, VIEW_TITLE[view]),
-        el('span', { class: 'count' }, counts[view] ? String(counts[view]) : '')),
-    );
-  }
+  const counts = { chat: state.sessions.length, runs: state.runs.length, memory: state.memory?.summary?.total ?? 0 };
+  const glyphs = { chat: '◍', runs: '▤', graph: '◇', editor: '⌘', memory: '◈', plugins: '▦', settings: '⚙' };
+  const navItem = (view) => el('div', {
+    class: 'nav-item',
+    'data-active': view === state.view ? '1' : '0',
+    onclick: () => go(view),
+  },
+    el('span', { class: 'glyph' }, glyphs[view]),
+    el('span', {}, VIEW_TITLE[view]),
+    el('span', { class: 'count' }, counts[view] ? String(counts[view]) : ''));
+
+  nav.append(el('div', { class: 'nav-group' },
+    el('div', { class: 'nav-label' }, '工作'),
+    ...['chat', 'runs', 'memory'].map(navItem)));
+  nav.append(el('div', { class: 'nav-group' },
+    el('div', { class: 'nav-label' }, '编排'),
+    ...['graph', 'editor'].map(navItem)));
   box.append(nav);
 
   box.append(el('div', { class: 'sidebar-section' }, el('span', { class: 'label' }, listLabel())));
@@ -655,22 +669,15 @@ function renderSidebar() {
 
   box.append(
     el('div', { class: 'sidebar-foot' },
-      el('div', { class: 'foot-row' },
-        el('button', { class: 'foot-link', 'data-active': state.view === 'settings' ? '1' : '0', onclick: () => go('settings') }, t('sidebar.settings', '⚙ 设置')),
-        el('span', { class: 'spacer' }),
-        el('span', {}, '渲染'),
-        el('select', {
-          onchange: (event) => {
-            localStorage.setItem('renderMode', event.target.value);
-            renderMain();
-          },
-        }, ...[['markdown', 'Markdown'], ['text', '纯文本']].map(([value, label]) =>
-          el('option', { value, selected: renderMode() === value ? '1' : null }, label))),
-      ),
-      el('div', { class: 'env-chip' },
-        state.workspace
-          ? `${state.workspace.title} · ${state.env ? state.env.env.shell.kind : '…'}`
-          : (state.env ? `${state.env.env.shell.kind} · ${state.env.env.packageManager ?? '无包管理器'}` : '探测中…')),
+      el('div', { class: 'nav nav-bottom' },
+        navItem('plugins'),
+        navItem('settings')),
+      state.advancedInfo
+        ? el('div', { class: 'env-chip' },
+            state.workspace
+              ? `${state.workspace.title} · ${state.env ? state.env.env.shell.kind : '…'}`
+              : (state.env ? `${state.env.env.shell.kind} · ${state.env.env.packageManager ?? '无包管理器'}` : '探测中…'))
+        : null,
     ),
   );
 }
@@ -744,7 +751,7 @@ function renderList(box) {
         class: 'row-item row-session', 'data-active': session.id === state.sessionId ? '1' : '0',
         onclick: () => openSession(session.id),
       }, el('div', { class: 't' }, label),
-        el('div', { class: 's' }, `${modeBadgeOf(session.mode)} · ${session.id.slice(0, 14)}`),
+        el('div', { class: 's' }, `${modeBadgeOf(session.mode)}${state.advancedInfo ? ` · ${session.id.slice(0, 14)}` : ''}`),
         el('div', { class: 'row-actions' },
           el('button', { class: 'mini-btn', title: pinned.has(session.id) ? '取消置顶' : '置顶', onclick: (event) => { event.stopPropagation(); togglePinSession(session.id); } }, pinned.has(session.id) ? '★' : '☆'),
           el('button', { class: 'mini-btn', title: '重命名', onclick: (event) => { event.stopPropagation(); renameSession(session.id); } }, '✎'),
@@ -783,6 +790,7 @@ function renderList(box) {
   } else if (state.view === 'settings') {
     // 设置页的分节锚点：像 DSH 一样把设置当成有目录的页面，而不是一张长表单
     for (const [id, label, hint] of [
+      ['settings-ui', '界面', '渲染 / 高级信息'],
       ['settings-general', '通用', '工作区 / 端口 / Node'],
       ['settings-model', '模型', 'API Key / Base URL'],
       ['settings-agent', 'Agent', '模型 / 沙箱'],
@@ -862,7 +870,7 @@ function topbar() {
     if (session) bar.append(el('button', { class: 'ghost-btn', onclick: showSessionInfo }, '会话信息'));
     bar.append(el('button', { class: 'ghost-btn', onclick: showContextInspector }, '上下文'));
     if (session && sessionMode() === 'long-horizon') {
-      bar.append(el('button', { class: 'ghost-btn', onclick: () => go('runs') }, '运行视图'));
+      bar.append(el('button', { class: 'ghost-btn', onclick: () => go('runs') }, '任务'));
     }
   }
 
@@ -893,7 +901,7 @@ function viewTitleText() {
   if (state.view === 'graph') return state.graph ? `任务图 · ${state.graph.id}` : '任务图';
   if (state.view === 'runs') {
     const run = state.runs.find((item) => item.id === state.runId);
-    return run ? `运行 · ${run.id}` : '运行视图';
+    return run ? `任务 · ${run.id}` : '任务';
   }
   return VIEW_TITLE[state.view] || '设置';
 }
@@ -1174,7 +1182,7 @@ function heroNode() {
     html: HERO_SVG,
     onclick: () => newSession(),
   });
-  hero.append(el('span', { class: 'hero-hint' }, '点击开始新对话 · Ctrl+N'));
+  hero.append(el('span', { class: 'hero-hint' }, '开始新对话 · Ctrl+N'));
   return el('div', { class: 'hero-wrap' }, hero);
 }
 
@@ -2135,7 +2143,7 @@ async function openPluginEditor(plugin) {
     const data = await api(`/api/plugins/${encodeURIComponent(plugin.id)}/entry`);
     const content = el('textarea', { class: 'question-input plugin-code' }, data.content || '');
     const body = el('div', { class: 'plugin-creator' },
-      el('div', { class: 'hint-line' }, `入口：${data.entry}；保存后重启服务生效。`),
+      adv(el('div', { class: 'hint-line' }, `入口：${data.entry}；保存后重启服务生效。`)),
       content,
       el('div', { class: 'form-row' },
         el('button', { class: 'send-btn', type: 'button', onclick: async () => {
@@ -2166,7 +2174,7 @@ function openPluginCreator() {
     el('option', { value: 'tool' }, 'tool（注册一个工具）'),
     el('option', { value: 'mode' }, 'mode（注册一个工作模式）'));
   const body = el('div', { class: 'plugin-creator' },
-    el('div', { class: 'hint-line' }, '会创建 .harness/plugins/<id>/index.ts 和 README，并写入 .harness/plugins.json；重启后生效。'),
+    el('div', { class: 'hint-line' }, '会创建插件目录与清单条目；重启后生效。'),
     el('div', { class: 'form-row' }, id),
     el('div', { class: 'form-row' }, title),
     el('div', { class: 'form-row' }, kind),
@@ -2196,13 +2204,13 @@ function renderPlugins() {
 
   inner.append(el('div', { class: 'settings-hero' },
     el('h1', {}, t('plugins.title', '插件')),
-    el('p', {}, t('plugins.subtitle', '照 DSH 的插件开关：启用/禁用会写工作区 .harness/plugins.json，重启服务后生效。')),
+    el('p', {}, '管理系统插件：启用/禁用后重启服务生效。'),
     el('div', { class: 'settings-kv' },
-      el('span', {}, `内置清单：${state.pluginRoot || '—'}`),
+      adv(el('span', {}, `内置清单：${state.pluginRoot || '—'}`)),
       el('button', { class: 'send-btn', type: 'button', onclick: openPluginCreator }, '＋ 创建插件'),
       state.pluginsRestartRequired
         ? el('span', { class: 'badge', 'data-tone': 'warn' }, '有改动，需重启')
-        : el('span', { class: 'hint-line' }, '当前配置已加载'))));
+        : adv(el('span', { class: 'hint-line' }, '当前配置已加载')))));
 
   if (state.pluginsRestartRequired) {
     inner.append(el('div', { class: 'plugin-restart' },
@@ -2226,18 +2234,18 @@ function renderPlugins() {
             el('div', { class: 'plugin-title' },
               el('span', {}, plugin.title || plugin.id),
               el('span', { class: 'chip' }, plugin.id),
-              plugin.builtin ? el('span', { class: 'chip' }, '内置') : el('span', { class: 'chip' }, '工作区'),
+              adv(plugin.builtin ? el('span', { class: 'chip' }, '内置') : el('span', { class: 'chip' }, '工作区')),
               plugin.required ? el('span', { class: 'chip', 'data-tone': 'accent' }, '基础') : null,
-              plugin.overridden ? el('span', { class: 'chip' }, '已覆盖') : null,
-              plugin.state === 'failed' ? el('span', { class: 'chip', 'data-tone': 'warn' }, '加载失败') : null,
-              plugin.state === 'loaded' ? el('span', { class: 'chip' }, '已加载') : null,
+              adv(plugin.overridden ? el('span', { class: 'chip' }, '已覆盖') : null),
+              adv(plugin.state === 'failed' ? el('span', { class: 'chip', 'data-tone': 'warn' }, '加载失败') : null),
+              adv(plugin.state === 'loaded' ? el('span', { class: 'chip' }, '已加载') : null),
               !plugin.builtin ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => openPluginEditor(plugin) }, '编辑') : null,
               !plugin.builtin && !plugin.required ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => uninstallPlugin(plugin) }, t('plugins.uninstall', '卸载')) : null,
               plugin.state === 'loaded' ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => reloadPlugin(plugin) }, t('plugins.reload', '热重载')) : null,
               plugin.configSchema ? el('button', { class: 'ghost-btn', type: 'button', onclick: () => editPluginConfig(plugin) }, t('plugins.config', '配置')) : null),
             el('div', { class: 'hint-line' }, plugin.description || ''),
             plugin.error ? el('div', { class: 'hint-line', 'data-tone': 'warn' }, `错误：${plugin.error}`) : null,
-            plugin.entry ? el('div', { class: 'hint-line plugin-entry' }, `入口：${plugin.entry}`) : null,
+            adv(plugin.entry ? el('div', { class: 'hint-line plugin-entry' }, `入口：${plugin.entry}`) : null),
             (plugin.requires || []).length > 0
               ? el('div', { class: 'plugin-requires' }, '依赖：', ...plugin.requires.map((id) => el('span', { class: 'chip' }, id)))
               : null,
@@ -2595,7 +2603,7 @@ function nodePanelSection(title, ...children) {
 /** 节点级 MCP 工具：不勾 = 按任务自动匹配；一旦勾选/清空就变成显式选择 */
 function mcpSelection(node, refresh) {
   if (state.mcpTools.length === 0) {
-    return el('div', { class: 'empty' }, '未连接 MCP 服务。把服务写进 .harness/mcp.json 后重启，这里会出现可启用的工具卡片。');
+    return el('div', { class: 'empty' }, '未连接 MCP 服务。配置后重启，这里会出现可启用的工具卡片。');
   }
   const selected = node.mcpTools;
   const isAuto = selected === undefined;
@@ -3056,10 +3064,10 @@ function memoryDetail(episode) {
       el('span', { class: 'chip' }, episode.evidence === 'strong' ? '强证据' : '弱证据'),
       el('span', { class: 'chip' }, episode.learnable ? '可学习' : '不可学习'),
       el('span', { class: 'chip', 'data-tone': 'accent' }, rewardText(episode))));
-  body.append(kv('id', episode.episodeId));
-  if (episode.sessionId) body.append(kv('会话', episode.sessionId));
-  if (episode.runId) body.append(kv('运行', episode.runId));
-  if (episode.nodeId) body.append(kv('节点', episode.nodeId));
+  if (state.advancedInfo) body.append(kv('id', episode.episodeId));
+  if (state.advancedInfo && episode.sessionId) body.append(kv('会话', episode.sessionId));
+  if (state.advancedInfo && episode.runId) body.append(kv('运行', episode.runId));
+  if (state.advancedInfo && episode.nodeId) body.append(kv('节点', episode.nodeId));
   body.append(kv('步骤', String(episode.actions.steps)));
   body.append(kv('工具', episode.actions.tools.join(' · ') || '—'));
   body.append(kv('文件', (episode.actions.filesChanged || []).join(' · ') || '—'));
@@ -3400,7 +3408,7 @@ function renderAgents() {
     el('h1', {}, 'Agent 配置'),
     el('p', {}, '每个模式一份默认 agent：模型、工具、边界、沙箱、推理强度、权限、上下文与压缩。不是角色。'),
     el('div', { class: 'settings-kv' },
-      el('span', {}, `存储：${state.agentsPath || '.harness/agents.json'}`),
+      adv(el('span', {}, `存储：${state.agentsPath || '.harness/agents.json'}`)),
       el('span', {}, '改完重启服务生效'))));
 
   inner.append(el('div', { class: 'agent-tabs' }, ...modes.map((mode) => el('button', {
@@ -3412,7 +3420,7 @@ function renderAgents() {
   }, labels[mode], el('small', {}, mode)))));
 
   if (!agent) {
-    inner.append(el('div', { class: 'empty' }, '这个模式没有 agent 配置；检查 .harness/agents.json。'));
+    inner.append(el('div', { class: 'empty' }, '这个模式没有 agent 配置。'));
     return wrap;
   }
 
@@ -3462,7 +3470,7 @@ function renderAgents() {
 
   inner.append(el('div', { class: 'form-row' },
     el('button', { class: 'send-btn', type: 'button', onclick: saveAgents }, '保存 Agent 配置'),
-    el('span', { class: 'hint-line' }, '保存写入 .harness/agents.json；基础插件与模式插件仍由「插件」页管理')));
+    adv(el('span', { class: 'hint-line' }, '保存写入 .harness/agents.json；基础插件与模式插件仍由「插件」页管理'))));
 
   return wrap;
 }
@@ -3562,7 +3570,7 @@ function showSessionInfo() {
   const messages = state.chat.nodes.filter((node) => node.kind === 'message').length;
   const tools = state.chat.nodes.filter((node) => node.kind === 'tool').length;
   const facts = [
-    `会话：${state.sessionId ?? '（未选中）'}`,
+    `会话：${state.advancedInfo ? (state.sessionId ?? '（未选中）') : (state.sessionId ? '进行中' : '未选中')}`,
     `标题：${session?.title || '—'}`,
     `模型：${session?.model || '—'}`,
     `创建时间：${session?.createdAt || '—'}`,
@@ -3741,6 +3749,7 @@ function installTitlebar() {
 /* ---------------------------------- 设置（应用内） ---------------------------------- */
 
 const SETTINGS_SECTION_IDS = {
+  界面: 'settings-ui',
   工作区: 'settings-general',
   模型: 'settings-model',
   Agent: 'settings-agent',
@@ -4510,8 +4519,23 @@ function renderAppSettings() {
 
   inner.append(providersSection());
 
+  inner.append(settingsGroup('界面', '显示偏好', [
+    settingsRow('渲染方式', el('select', {
+      onchange: (event) => {
+        localStorage.setItem('renderMode', event.target.value);
+        renderMain();
+      },
+    }, ...[['markdown', 'Markdown'], ['text', '纯文本']].map(([value, label]) =>
+      el('option', { value, selected: renderMode() === value ? '1' : null }, label))), '对话内容按 Markdown 或纯文本渲染'),
+    settingsRow('高级信息', (() => {
+      const box = el('input', { type: 'checkbox', checked: state.advancedInfo ? '1' : null });
+      box.addEventListener('change', () => setAdvancedInfo(Boolean(box.checked)));
+      return el('label', { class: 'hint-line' }, box, ' 显示路径、入口、配置文件名与诊断状态');
+    })()),
+  ]));
+
   if (!window.adm) {
-    inner.append(el('div', { class: 'empty' }, '应用设置只在桌面端可用。浏览器里请在「Agent」页配置模型与工具，或直接编辑 .harness/agents.json。'));
+    inner.append(el('div', { class: 'empty' }, '应用设置只在桌面端可用。浏览器里请在「Agent」页配置模型与工具。'));
     return wrap;
   }
   if (!state.desktopConfig) {
@@ -4533,9 +4557,9 @@ function renderAppSettings() {
       el('button', { class: 'ghost-btn', onclick: async () => {
         const picked = await window.adm.pickDirectory();
         if (picked) { draft.workspace = picked; renderMain(); }
-      } }, '选择…')), '读写边界、.harness 都在这里'),
+      } }, '选择…')), adv('读写边界与会话数据都落在这里')),
     settingsRow('端口', settingsInput(draft.port ?? 0, (value) => { draft.port = Number(value) || 0; }, { type: 'number' }), '0 = 自动分配'),
-    settingsRow('Node 运行时', settingsInput(draft.nodePath || '', (value) => { draft.nodePath = value; }, { placeholder: '留空 = 使用 App 自带的 runtime/node.exe' }), '仅在自带运行时不可用时才需要指定'),
+    adv(settingsRow('Node 运行时', settingsInput(draft.nodePath || '', (value) => { draft.nodePath = value; }, { placeholder: '留空 = 使用 App 自带的 runtime/node.exe' }), '仅在自带运行时不可用时才需要指定')),
   ]));
 
   inner.append(settingsGroup(t('settings.model', '模型'), '留空 API Key 时以离线 mock 模式运行', [
@@ -4553,7 +4577,7 @@ function renderAppSettings() {
     settingsRow('更新源', settingsInput(draft.updateFeed || '', (value) => { draft.updateFeed = value; }, { placeholder: 'https://…/latest.json 或本地路径' }), '留空 = 不自动检查'),
     settingsRow('当前版本', el('div', { class: 'settings-kv' },
       el('span', {}, `v${versions.app || '0.1.0'}`),
-      el('span', {}, '安装包与更新清单由 desktop/tools/build.mjs 生成'))),
+      adv(el('span', {}, '安装包与更新清单由 desktop/tools/build.mjs 生成')))),
     settingsRow('操作', el('div', { class: 'settings-inline' },
       el('button', { class: 'ghost-btn', onclick: async () => {
         const result = await window.adm.checkUpdates();
@@ -4575,10 +4599,10 @@ function renderAppSettings() {
       el('span', {}, `Electron ${versions.electron || '—'}`),
       el('span', {}, `Chromium ${versions.chrome || '—'}`),
       el('span', {}, `Node ${versions.node || '—'}`))),
-    settingsRow('工作区', el('div', { class: 'settings-kv' }, el('code', {}, versions.workspace || draft.workspace || '—'))),
-    settingsRow('工作区记录', el('div', { class: 'settings-kv' },
+    adv(settingsRow('工作区', el('div', { class: 'settings-kv' }, el('code', {}, versions.workspace || draft.workspace || '—')))),
+    adv(settingsRow('工作区记录', el('div', { class: 'settings-kv' },
       el('code', {}, state.workspace ? state.workspace.id : '—'),
-      el('span', {}, state.workspace ? state.workspace.path : '')), '会话 header 按这个 id 归属；换工作区请用 --workspace 重启'),
+      el('span', {}, state.workspace ? state.workspace.path : '')), '会话 header 按这个 id 归属；换工作区请用 --workspace 重启')),
     settingsRow('操作', el('div', { class: 'settings-inline' },
       el('button', { class: 'ghost-btn', onclick: () => desktopCall('openWorkspace') }, '打开工作区'),
       el('button', { class: 'ghost-btn', onclick: () => desktopCall('openLog') }, '打开日志'),
