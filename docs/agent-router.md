@@ -54,8 +54,8 @@
 内置命令：
 
 - `opencode run "{prompt}"`
-- `qwen --prompt "{prompt}" --output-format text`
-- `doubao -C "{cwd}" -p "{prompt}" --output-format text`
+- `qwen --prompt "{prompt}" --output-format stream-json`（thinking 解析后显示为壳里的思考卡）
+- `doubao -C "{cwd}" -p "{prompt}" --output-format stream-json`（文本增量 + thinking/工具过程）
 
 ## 使用
 

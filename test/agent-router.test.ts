@@ -168,6 +168,38 @@ test('外部 agent 模式：不注入 harness system prompt，使用会话 cwd',
   assert.deepEqual(seenArgs, ['-p', 'user: 只回复四个字']);
 });
 
+test('外部 agent 模式：解析 Qwen stream-json 的 thinking 与最终文本', async () => {
+  const dir = tempDir();
+  fakeExecutable(dir);
+  const router = new AgentRouter(dir, {
+    pathEnv: dir,
+    backends: {
+      qwen: { command: 'fake-agent', args: ['--prompt', '{prompt}'], output: 'qwen-jsonl', network: 'host', timeoutMs: 200 },
+    },
+    spawn: fakeSpawn({
+      stdout: [
+        JSON.stringify({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: '先分析需求' }] } }),
+        JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '千问回答' }] } }),
+        JSON.stringify({ type: 'result', result: '千问回答' }),
+        '',
+      ].join('\n'),
+      code: 0,
+    }),
+  });
+  const adapter = new ExternalLlmAdapter(router, 'qwen', 'read-only', 20, async () => {}, async () => {});
+  const reasoning: string[] = [];
+  const text: string[] = [];
+  for await (const chunk of adapter.stream({
+    model: 'qwen', signal: new AbortController().signal,
+    messages: [{ role: 'system', content: 'HARNESS_ONLY' }, { role: 'user', content: '你好' }],
+  })) {
+    if (chunk.kind === 'reasoning') reasoning.push(chunk.delta);
+    if (chunk.kind === 'text') text.push(chunk.delta);
+  }
+  assert.equal(reasoning.join(''), '先分析需求');
+  assert.equal(text.join(''), '千问回答');
+});
+
 test('外部 CLI：参数占位符、网络审批、codex JSONL 解析', async () => {
   const dir = tempDir();
   fakeExecutable(dir);

@@ -22,7 +22,7 @@ export interface BackendConfig {
   command: string;
   args: string[];
   timeoutMs?: number;
-  output?: 'text' | 'codex-jsonl' | 'claude-jsonl';
+  output?: 'text' | 'codex-jsonl' | 'claude-jsonl' | 'qwen-jsonl' | 'doubao-jsonl';
   /** 外部 CLI 需要宿主网络；每次启动前审批 */
   network?: 'host';
   env?: Record<string, string>;
@@ -84,16 +84,16 @@ export const DEFAULT_BACKENDS: Record<string, BackendConfig> = {
   qwen: {
     title: 'Qwen Code',
     command: 'qwen',
-    args: ['--prompt', '{prompt}', '--output-format', 'text'],
-    output: 'text',
+    args: ['--prompt', '{prompt}', '--output-format', 'stream-json'],
+    output: 'qwen-jsonl',
     network: 'host',
     timeoutMs: 20 * 60_000,
   },
   doubao: {
     title: 'Doubao CLI',
     command: 'doubao',
-    args: ['-C', '{cwd}', '-p', '{prompt}', '--output-format', 'text'],
-    output: 'text',
+    args: ['-C', '{cwd}', '-p', '{prompt}', '--output-format', 'stream-json'],
+    output: 'doubao-jsonl',
     network: 'host',
     timeoutMs: 20 * 60_000,
   },
@@ -115,7 +115,10 @@ function normalizeBackend(id: string, input: unknown): BackendConfig {
   if (!Array.isArray(raw.args) || raw.args.some((arg) => typeof arg !== 'string')) {
     throw new HarnessError('AGENT_BACKEND_INVALID', `后端 ${id} 的 args 必须是字符串数组`);
   }
-  const output = raw.output === 'codex-jsonl' || raw.output === 'claude-jsonl' ? raw.output : 'text';
+  const output = raw.output === 'codex-jsonl' || raw.output === 'claude-jsonl'
+    || raw.output === 'qwen-jsonl' || raw.output === 'doubao-jsonl'
+    ? raw.output
+    : 'text';
   const timeoutMs = Number(raw.timeoutMs);
   const env: Record<string, string> = {};
   if (raw.env && typeof raw.env === 'object' && !Array.isArray(raw.env)) {
@@ -225,31 +228,90 @@ export function backendInfo(id: string, backend: BackendConfig, pathEnv?: string
   };
 }
 
-function extractText(line: string, output: BackendConfig['output']): string {
-  if (output === 'text' || output === undefined) return line.endsWith('\n') ? line : `${line}\n`;
+interface ParsedEvent {
+  text?: string;
+  /** CLI 自己的思考/工具过程，壳里显示为折叠的思考卡 */
+  reasoning?: string;
+  /** 流式已经输出过，最终整段消息不要重复 */
+  duplicate?: boolean;
+}
+
+function parseEvent(line: string, output: BackendConfig['output']): ParsedEvent {
+  if (output === 'text' || output === undefined) return { text: line.endsWith('\n') ? line : `${line}\n` };
   try {
     const event = JSON.parse(line) as Record<string, any>;
+    if (output === 'qwen-jsonl') {
+      if (event.type === 'assistant') {
+        const blocks = Array.isArray(event.message?.content) ? event.message.content : [];
+        const pieces: ParsedEvent = {};
+        for (const block of blocks) {
+          if (block?.type === 'thinking' && typeof block.thinking === 'string') {
+            pieces.reasoning = (pieces.reasoning ?? '') + block.thinking;
+          } else if (block?.type === 'text' && typeof block.text === 'string') {
+            pieces.text = (pieces.text ?? '') + block.text;
+          } else if (block?.type === 'tool_use' && typeof block.name === 'string') {
+            pieces.reasoning = `${pieces.reasoning ?? ''}\n[tool] ${block.name} ${JSON.stringify(block.input ?? {})}\n`;
+          }
+        }
+        return pieces;
+      }
+      const delta = event.event?.delta;
+      if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string') return { reasoning: delta.thinking };
+      if (delta?.type === 'text_delta' && typeof delta.text === 'string') return { text: delta.text };
+      return {};
+    }
+    if (output === 'doubao-jsonl') {
+      const delta = event.event?.delta;
+      if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string') return { reasoning: delta.thinking };
+      if (delta?.type === 'text_delta' && typeof delta.text === 'string') return { text: delta.text };
+      if (event.type === 'assistant') {
+        const blocks = Array.isArray(event.message?.content) ? event.message.content : [];
+        const pieces: ParsedEvent = { duplicate: true };
+        for (const block of blocks) {
+          if (block?.type === 'thinking' && typeof block.thinking === 'string') {
+            pieces.reasoning = (pieces.reasoning ?? '') + block.thinking;
+          } else if (block?.type === 'text' && typeof block.text === 'string') {
+            pieces.text = (pieces.text ?? '') + block.text;
+          } else if (block?.type === 'tool_use' && typeof block.name === 'string') {
+            pieces.reasoning = `${pieces.reasoning ?? ''}\n[tool] ${block.name} ${JSON.stringify(block.input ?? {})}\n`;
+          }
+        }
+        return pieces;
+      }
+      if (event.type === 'result') {
+        const content = typeof event.result?.content === 'string'
+          ? event.result.content
+          : (typeof event.result === 'string' ? event.result : '');
+        return content ? { text: content, duplicate: true } : {};
+      }
+      return {};
+    }
     if (output === 'claude-jsonl') {
       if (event.type === 'assistant') {
         const blocks = Array.isArray(event.message?.content) ? event.message.content : [];
-        return blocks
+        const text = blocks
           .filter((block: any) => block?.type === 'text' && typeof block.text === 'string')
           .map((block: any) => block.text)
           .join('');
+        const reasoning = blocks
+          .filter((block: any) => block?.type === 'thinking' && typeof block.thinking === 'string')
+          .map((block: any) => block.thinking)
+          .join('');
+        return { text, reasoning: reasoning || undefined };
       }
-      if (event.type === 'result' && typeof event.result === 'string') return event.result;
-      return '';
+      if (event.type === 'result' && typeof event.result === 'string') return { text: event.result };
+      return {};
     }
     if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') {
-      return event.item.text;
+      return { text: event.item.text };
     }
-    if (event.type === 'agent_message' && typeof event.message === 'string') return event.message;
-    if (event.type === 'response.completed' && typeof event.response?.text === 'string') return event.response.text;
+    if (event.type === 'agent_message' && typeof event.message === 'string') return { text: event.message };
+    if (event.type === 'response.completed' && typeof event.response?.text === 'string') return { text: event.response.text };
     const text = event.text ?? event.delta ?? event.item?.text ?? event.msg?.text ?? event.message?.content;
-    return typeof text === 'string' ? text : '';
+    return typeof text === 'string' ? { text } : {};
   } catch {
     // 非 JSON 行按原文输出
-    return line.endsWith('\n') ? line : `${line}\n`;
+    return { text: line.endsWith('\n') ? line : `${line}\n` };
   }
 }
 
@@ -260,6 +322,8 @@ export interface RunOptions {
   sandbox?: string;
   signal?: AbortSignal;
   onText?: (text: string) => void;
+  /** CLI 自己的 thinking / 工具过程 */
+  onReasoning?: (text: string) => void;
   /** 宿主网络审批；network=host 时在启动前调用 */
   approveNetwork?: () => Promise<void>;
   /** 交互式：stdin 保持可写（控制台用）；默认 ignore */
@@ -323,6 +387,7 @@ export class AgentRouter {
       let text = '';
       let stderr = '';
       let buffer = '';
+      let sawText = false;
       let settled = false;
       const finish = (error?: Error) => {
         if (settled) return;
@@ -347,10 +412,12 @@ export class AgentRouter {
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() ?? '';
         for (const line of lines) {
-          const delta = extractText(line, backend.output);
-          if (delta) {
-            text += delta;
-            options.onText?.(delta);
+          const parsed = parseEvent(line, backend.output);
+          if (parsed.reasoning) options.onReasoning?.(parsed.reasoning);
+          if (parsed.text && !(parsed.duplicate && sawText)) {
+            text += parsed.text;
+            sawText = true;
+            options.onText?.(parsed.text);
           }
         }
       });
@@ -358,10 +425,12 @@ export class AgentRouter {
       child.on('error', (error) => finish(new HarnessError('AGENT_BACKEND_FAILED', `${backend.command} 启动失败：${error.message}`)));
       child.on('close', (code) => {
         if (buffer) {
-          const delta = extractText(buffer, backend.output);
-          if (delta) {
-            text += delta;
-            options.onText?.(delta);
+          const parsed = parseEvent(buffer, backend.output);
+          if (parsed.reasoning) options.onReasoning?.(parsed.reasoning);
+          if (parsed.text && !(parsed.duplicate && sawText)) {
+            text += parsed.text;
+            sawText = true;
+            options.onText?.(parsed.text);
           }
         }
         if (code !== 0 && !text) {
@@ -412,7 +481,7 @@ export class ExternalLlmAdapter implements LlmAdapter {
         return `${role}: ${typeof message.content === 'string' ? message.content : ''}`;
       });
     const prompt = messages.join('\n\n');
-    const queue: string[] = [];
+    const queue: Array<{ kind: 'text' | 'reasoning'; delta: string }> = [];
     let finished = false;
     let failure: unknown = null;
     let wake: (() => void) | null = null;
@@ -424,12 +493,16 @@ export class ExternalLlmAdapter implements LlmAdapter {
       sandbox: this.sandbox,
       signal: req.signal,
       approveNetwork: this.approveNetwork,
-      onText: (delta) => { queue.push(delta); notify(); },
+      onReasoning: (delta) => { queue.push({ kind: 'reasoning', delta }); notify(); },
+      onText: (delta) => { queue.push({ kind: 'text', delta }); notify(); },
     }).catch((error) => { failure = error; }).finally(() => { finished = true; notify(); });
     try {
       while (!finished || queue.length > 0) {
         if (queue.length > 0) {
-          yield { kind: 'text', delta: queue.shift()! };
+          const next = queue.shift()!;
+          yield next.kind === 'reasoning'
+            ? { kind: 'reasoning', delta: next.delta }
+            : { kind: 'text', delta: next.delta };
           continue;
         }
         await new Promise<void>((resolve) => { wake = resolve; });
