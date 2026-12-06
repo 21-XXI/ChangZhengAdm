@@ -577,7 +577,7 @@ function longTaskStarted() {
 
 /* ---------------------------------- 路由 ---------------------------------- */
 
-const VIEW_PATH = { chat: '/', graph: '/graph', runs: '/runs', editor: '/editor', settings: '/settings', plugins: '/plugins', memory: '/memory', cards: '/cards' };
+const VIEW_PATH = { chat: '/', graph: '/graph', runs: '/runs', editor: '/editor', settings: '/settings', plugins: '/plugins', memory: '/memory', cards: '/cards', terminal: '/terminal' };
 const VIEW_TITLE = {
   chat: t('nav.chat', '对话'),
   graph: t('nav.graph', '任务图'),
@@ -587,6 +587,7 @@ const VIEW_TITLE = {
   plugins: t('nav.plugins', '插件'),
   memory: t('nav.memory', '记忆'),
   cards: '卡册',
+  terminal: '终端',
 };
 
 function viewFromPath() {
@@ -598,6 +599,7 @@ function viewFromPath() {
   if (path === '/plugins') return 'plugins';
   if (path === '/memory') return 'memory';
   if (path === '/cards') return 'cards';
+  if (path === '/terminal') return 'terminal';
   return 'chat';
 }
 
@@ -658,7 +660,7 @@ function renderSidebar() {
 
   nav.append(el('div', { class: 'nav-group' },
     el('div', { class: 'nav-label' }, '工作'),
-    ...['chat', ...(longTaskStarted() ? ['runs'] : []), 'memory', 'cards', 'plugins'].map(navItem)));
+    ...['chat', ...(longTaskStarted() ? ['runs'] : []), 'memory', ...(state.pty.available ? ['terminal'] : []), 'plugins'].map(navItem)));
   if (longTaskStarted()) {
     nav.append(el('div', { class: 'nav-group' },
       el('div', { class: 'nav-label' }, '编排'),
@@ -692,7 +694,7 @@ function renderSidebar() {
 }
 
 function listLabel() {
-  return { chat: '会话', graph: '任务图', runs: '运行记录', editor: 'Agent', settings: '设置', plugins: '插件', memory: '记忆', cards: '卡册' }[state.view] || '';
+  return { chat: '会话', graph: '任务图', runs: '运行记录', editor: 'Agent', settings: '设置', plugins: '插件', memory: '记忆', cards: '卡册', terminal: '终端' }[state.view] || '';
 }
 
 function sessionLabel(session) {
@@ -859,6 +861,7 @@ function renderMain() {
   else if (state.view === 'plugins') main.append(renderPlugins());
   else if (state.view === 'memory') main.append(renderMemory());
   else if (state.view === 'cards') main.append(renderCards());
+  else if (state.view === 'terminal') main.append(renderTerminal());
   else main.append(renderAppSettings());
 
   const scroller = document.querySelector('.flow') || document.querySelector('.panel');
@@ -3176,6 +3179,17 @@ function renderCards() {
   return wrap;
 }
 
+function renderTerminal() {
+  const wrap = el('div', { class: 'panel' });
+  const inner = el('div', { class: 'panel-inner settings-inner terminal-page' });
+  wrap.append(inner);
+  inner.append(el('div', { class: 'settings-hero' },
+    el('h1', {}, '终端'),
+    el('p', {}, '直接在主界面运行外部 CLI；每次启动确认联网与写工作区，输出沿用壳的主题。')));
+  inner.append(ptySection());
+  return wrap;
+}
+
 async function loadMemory() {
   if (state.memoryLoading) return;
   state.memoryLoading = true;
@@ -3298,9 +3312,6 @@ function renderMemory() {
     summary.corrupted ? el('span', { class: 'chip', 'data-tone': 'err' }, '哈希链损坏') : null));
   inner.append(el('div', { class: 'hint-line', style: 'margin:8px 0 12px' },
     `${summary.segments.length} 个分段 · 链头 ${summary.lastHash ? `${summary.lastHash.slice(0, 18)}…` : '空'} · 只读`));
-
-  const cardSection = cardCollectionSection();
-  if (cardSection) inner.append(cardSection);
 
   if (state.memory.episodes.length === 0) {
     inner.append(el('div', { class: 'empty' }, '还没有 Episode：跑一轮对话或长程任务后再来。'));
@@ -3779,9 +3790,7 @@ const MENUS = {
       ...(longTaskStarted() ? [{ label: '运行视图', run: () => go('runs') }] : []),
       { label: '卡册', run: () => go('cards') },
       { sep: true },
-      { label: '打开工作区', run: () => desktopCall('openWorkspace') },
       { label: '重启 agent 服务', run: () => desktopCall('restart') },
-      { label: '打开日志', run: () => desktopCall('openLog') },
     ],
   },
   settings: {
@@ -4713,13 +4722,46 @@ function renderAppSettings() {
     el('h1', {}, t('settings.title', '设置')),
     el('p', {}, t('settings.subtitle', '改完保存会重启 agent 服务；工作区里的会话与账本都不会丢。'))));
 
+  inner.append(settingsGroup('应用模式', 'mini = 基础插件；标准 = 全部插件；个人 = 你保存的插件集', [
+    settingsRow('运行模式', (() => {
+      const select = el('select', {
+        onchange: async (event) => {
+          const mode = event.target.value;
+          if (!window.confirm(`切换到 ${mode === 'mini' ? 'mini-harness' : mode === 'personal' ? '个人模式' : '标准模式'}？会重启 agent 服务。`)) {
+            event.target.value = draft.appMode || 'standard';
+            return;
+          }
+          await window.adm.setAppMode(mode);
+        },
+      }, ...[
+        ['mini', 'mini-harness（基础插件）'],
+        ['standard', '标准模式（全部插件）'],
+        ['personal', '个人模式（我的插件集）'],
+      ].map(([value, label]) => el('option', { value, selected: (draft.appMode || 'standard') === value ? '1' : null }, label)));
+      return select;
+    })(), '切换后只重启 agent 服务，应用窗口不退出'),
+    settingsRow('个人插件集', el('div', { class: 'settings-inline' },
+      el('button', { class: 'ghost-btn', onclick: async () => {
+        try {
+          await window.adm.savePersonalPlugins();
+          toast('已保存当前插件集为个人模式');
+        } catch (error) { toast(error && error.message ? error.message : String(error), true); }
+      } }, '保存当前插件集')), '个人模式会恢复这份快照'),
+  ]));
+
   inner.append(settingsGroup(t('settings.workspace', '工作区'), 'agent 的读写边界与数据落点', [
     settingsRow('工作区目录', el('div', { class: 'settings-inline' },
       settingsInput(draft.workspace, (value) => { draft.workspace = value; }),
       el('button', { class: 'ghost-btn', onclick: async () => {
         const picked = await window.adm.pickDirectory();
         if (picked) { draft.workspace = picked; renderMain(); }
-      } }, '选择…')), adv('读写边界与会话数据都落在这里')),
+      } }, '选择…'),
+      el('button', { class: 'send-btn', onclick: async () => {
+        if (!window.confirm(`切换到工作区？\n${draft.workspace}`)) return;
+        try {
+          await window.adm.switchWorkspace(draft.workspace);
+        } catch (error) { toast(error && error.message ? error.message : String(error), true); }
+      } }, '切换')), adv('读写边界与会话数据都落在这里')),
     settingsRow('端口', settingsInput(draft.port ?? 0, (value) => { draft.port = Number(value) || 0; }, { type: 'number' }), '0 = 自动分配'),
     adv(settingsRow('Node 运行时', settingsInput(draft.nodePath || '', (value) => { draft.nodePath = value; }, { placeholder: '留空 = 使用 App 自带的 runtime/node.exe' }), '仅在自带运行时不可用时才需要指定')),
   ]));
@@ -4816,6 +4858,8 @@ async function boot() {
     const p = await api('/api/plugins');
     state.plugins = p.plugins || [];
     state.pluginRoot = p.root || '';
+    const external = state.plugins.find((plugin) => plugin.id === 'external-console');
+    state.pty.available = Boolean(external && external.enabled && external.state === 'loaded');
   } catch { /* 插件管理不可用 */ }
   try {
     const a = await api('/api/agents');

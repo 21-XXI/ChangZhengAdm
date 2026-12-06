@@ -366,7 +366,9 @@ export class WebServer {
           url.pathname === '/editor.html' ||
           url.pathname === '/settings' ||
           url.pathname === '/memory' ||
-      url.pathname === '/plugins')
+          url.pathname === '/cards' ||
+          url.pathname === '/terminal' ||
+          url.pathname === '/plugins')
       ) {
         return send(
           res,

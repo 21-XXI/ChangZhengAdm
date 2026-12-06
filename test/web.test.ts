@@ -656,7 +656,7 @@ test('渲染器插件、样式与单页壳可访问', async () => {
     assert.match(source, /markdown/);
 
     // 单页壳：四个视图共用，顶部导航与视图标签在 app.js 里
-    for (const path of ['/', '/runs', '/editor', '/graph', '/settings', '/memory']) {
+    for (const path of ['/', '/runs', '/editor', '/graph', '/settings', '/memory', '/cards', '/terminal']) {
       const page = await fetch(`${url}${path}`);
       assert.equal(page.status, 200, `${path} 应返回单页壳`);
       const html = await page.text();

@@ -1020,3 +1020,7 @@ textarea.mono, pre.mono { font-family: var(--mh-mono); font-size: var(--mh-code-
 @keyframes card-pop { from { opacity: 0; transform: translateY(12px) scale(.9); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes card-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes card-quote { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+/* 主界面终端页：占满剩余高度 */
+.terminal-page #pty-terminal { height: calc(100vh - 300px); min-height: 420px; }
+.terminal-page #pty-terminal .xterm { height: 100%; }

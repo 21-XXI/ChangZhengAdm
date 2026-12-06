@@ -97,9 +97,14 @@ function assetPath(name) {
   return null;
 }
 
+function defaultWorkspaceDir() {
+  return path.join(userDataDir(), 'workspaces', 'default');
+}
+
 function defaultConfig() {
   return {
-    workspace: path.join(app.getPath('home'), 'ChangZhengADM'),
+    workspace: defaultWorkspaceDir(),
+    appMode: 'standard',
     apiKey: process.env.HARNESS_API_KEY || '',
     baseUrl: process.env.HARNESS_BASE_URL || DEFAULT_BASE_URL,
     model: process.env.HARNESS_MODEL || '',
@@ -128,6 +133,96 @@ function saveConfig(next) {
   fs.mkdirSync(path.dirname(configPath()), { recursive: true });
   fs.writeFileSync(configPath(), `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
   return merged;
+}
+
+/**
+ * 首次升级到 AppData 数据目录：
+ * - 只迁移「旧默认工作区」，用户自定义工作区不覆盖；
+ * - 复制完成后把旧目录改名为 .bak-*，失败则保留旧目录；
+ * - marker 防止重复迁移。
+ */
+function migrateDefaultWorkspace() {
+  const marker = path.join(userDataDir(), '.workspace-migrated-v1');
+  if (fs.existsSync(marker)) return;
+  const cfg = loadConfig();
+  const legacy = path.join(app.getPath('home'), 'ChangZhengADM');
+  const target = defaultWorkspaceDir();
+  try {
+    const usingLegacy = path.resolve(cfg.workspace || '') === path.resolve(legacy);
+    if (usingLegacy && fs.existsSync(legacy) && !fs.existsSync(target)) {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.cpSync(legacy, target, { recursive: true, force: false, errorOnExist: false });
+      try {
+        fs.renameSync(legacy, `${legacy}.bak-${Date.now()}`);
+      } catch {
+        // 备份改名失败就保留旧目录，不影响新目录
+      }
+      saveConfig({ ...cfg, workspace: target });
+      writeLog(`[workspace] 已迁移到 ${target}，旧目录保留备份\n`);
+    } else if (!fs.existsSync(target)) {
+      fs.mkdirSync(target, { recursive: true });
+    }
+    fs.writeFileSync(marker, new Date().toISOString(), 'utf8');
+  } catch (error) {
+    writeLog(`[workspace] 迁移失败：${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
+
+/* ------------------------------- 应用模式 ------------------------------- */
+
+function readJsonFile(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function applyAppMode(mode, workspace, force = false) {
+  const normalized = mode === 'mini' || mode === 'personal' ? mode : 'standard';
+  const pluginRoot = path.join(harnessRoot(), 'plugins.json');
+  const builtin = readJsonFile(pluginRoot, null);
+  if (!builtin || !Array.isArray(builtin.plugins)) return false;
+  const workspaceConfig = path.join(workspace, '.harness', 'plugins.json');
+  const markerFile = path.join(workspace, '.harness', 'app-mode.json');
+  const marker = readJsonFile(markerFile, null);
+  if (!force && marker && marker.mode === normalized) return false;
+  if (!force && !marker) {
+    // 老工作区：先记录当前模式，不擅自改插件配置
+    fs.mkdirSync(path.dirname(markerFile), { recursive: true });
+    fs.writeFileSync(markerFile, `${JSON.stringify({ mode: normalized }, null, 2)}\n`, 'utf8');
+    return false;
+  }
+
+  let entries;
+  if (normalized === 'personal') {
+    const personal = readJsonFile(path.join(workspace, '.harness', 'plugins.personal.json'), null);
+    if (!personal || !Array.isArray(personal.plugins)) {
+      // 没保存过个人插件集：不覆盖当前配置，只记录模式
+      fs.mkdirSync(path.dirname(markerFile), { recursive: true });
+      fs.writeFileSync(markerFile, `${JSON.stringify({ mode: normalized }, null, 2)}\n`, 'utf8');
+      return false;
+    }
+    entries = personal.plugins;
+  } else {
+    entries = builtin.plugins
+      .filter((plugin) => plugin.required !== true)
+      .map((plugin) => ({ id: plugin.id, enabled: normalized === 'standard' }));
+  }
+  fs.mkdirSync(path.dirname(workspaceConfig), { recursive: true });
+  fs.writeFileSync(workspaceConfig, `${JSON.stringify({ version: 1, plugins: entries }, null, 2)}\n`, 'utf8');
+  fs.mkdirSync(path.dirname(markerFile), { recursive: true });
+  fs.writeFileSync(markerFile, `${JSON.stringify({ mode: normalized }, null, 2)}\n`, 'utf8');
+  return true;
+}
+
+function savePersonalPluginSet(workspace) {
+  const current = path.join(workspace, '.harness', 'plugins.json');
+  const target = path.join(workspace, '.harness', 'plugins.personal.json');
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  if (fs.existsSync(current)) fs.copyFileSync(current, target);
+  else fs.writeFileSync(target, `${JSON.stringify({ version: 1, plugins: [] }, null, 2)}\n`, 'utf8');
+  return target;
 }
 
 function writeLog(text) {
@@ -228,11 +323,17 @@ function startServer() {
       workspace,
     ];
     if (cfg.sandbox) args.push('--sandbox', String(cfg.sandbox));
+    try {
+      applyAppMode(cfg.appMode, workspace);
+    } catch (error) {
+      writeLog(`[app-mode] ${error instanceof Error ? error.message : String(error)}\n`);
+    }
 
     const mock = !String(cfg.apiKey || '').trim();
     if (mock) args.push('--mock');
 
     const env = { ...process.env, HARNESS_BASE_URL: String(cfg.baseUrl || DEFAULT_BASE_URL).trim() };
+    env.HARNESS_DATA_DIR = userDataDir();
     // 父进程可能被别的工具设置过（DSH 就会），不清掉会让 Electron/Node 行为异常
     delete env.ELECTRON_RUN_AS_NODE;
     if (mock) delete env.HARNESS_API_KEY;
@@ -739,13 +840,13 @@ async function navigateMain(pathname) {
   }
 }
 
-async function restartAll() {
+async function restartAll(startPath = '') {
   await stopServer();
   try {
     const info = await startServer();
     serverUrl = info.url;
     if (mainWindow && !mainWindow.isDestroyed()) {
-      await mainWindow.loadURL(info.url);
+      await mainWindow.loadURL(startPath ? `${info.url.replace(/\/$/, '')}${startPath}` : info.url);
       await applyTheme(mainWindow);
       mainWindow.show();
     } else {
@@ -850,8 +951,33 @@ function registerIpc() {
     }, 200);
     return saved;
   });
-  ipcMain.handle('dialog:directory', async () => {
-    const result = await dialog.showOpenDialog(settingsWindow ?? mainWindow ?? undefined, {
+  ipcMain.handle('workspace:switch', async (_event, target) => {
+    const next = path.resolve(String(target || ''));
+    if (!next) throw new Error('工作区路径为空');
+    fs.mkdirSync(next, { recursive: true });
+    const cfg = loadConfig();
+    const saved = saveConfig({ ...cfg, workspace: next });
+    setTimeout(() => {
+      // 应用窗口不退出，只重启 harness；切换后直接落到终端页
+      void restartAll('/terminal');
+    }, 200);
+    return saved;
+  });
+  ipcMain.handle('app-mode:set', async (_event, mode) => {
+    const normalized = mode === 'mini' || mode === 'personal' ? mode : 'standard';
+    const cfg = saveConfig({ ...loadConfig(), appMode: normalized });
+    const workspace = ensureWorkspace(cfg);
+    applyAppMode(normalized, workspace, true);
+    setTimeout(() => {
+      void restartAll('/');
+    }, 200);
+    return { appMode: normalized };
+  });
+  ipcMain.handle('app-mode:save-personal', async () => {
+    const cfg = loadConfig();
+    return savePersonalPluginSet(ensureWorkspace(cfg));
+  });
+  ipcMain.handle('dialog:directory', async () => {    const result = await dialog.showOpenDialog(settingsWindow ?? mainWindow ?? undefined, {
       title: '选择工作区目录',
       properties: ['openDirectory', 'createDirectory'],
     });
@@ -957,6 +1083,7 @@ if (!allowMultiple && !hasLock) {
 
   app.whenReady().then(async () => {
     app.setAppUserModelId(APP_ID);
+    migrateDefaultWorkspace();
     protocol.handle('adm-asset', (request) => {
       try {
         const url = new URL(request.url);

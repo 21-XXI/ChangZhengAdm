@@ -11,7 +11,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HarnessPlugin, PluginContext } from '../../kernel/plugin/types.ts';
 import type { PromptSection } from '../../kernel/prompt/sections.ts';
@@ -115,7 +115,15 @@ export default {
     const cwd = options.cwd ?? process.env.HARNESS_WORKSPACE ?? process.cwd();
     const root = join(cwd, '.harness', 'memory');
     const settingsFile = join(root, 'settings.json');
-    const cards = new CardStore({ root });
+    // 卡册是应用级收藏：桌面端把 HARNESS_DATA_DIR 指到 %APPDATA%/ChangZheng ADM，
+    // 这里落到 data/cards.json；纯 CLI 没有该环境变量时仍退化为工作区内存目录。
+    const cardsRoot = process.env.HARNESS_DATA_DIR ? join(process.env.HARNESS_DATA_DIR, 'data') : root;
+    mkdirSync(cardsRoot, { recursive: true });
+    const legacyCards = join(root, 'cards.json');
+    if (!existsSync(join(cardsRoot, 'cards.json')) && existsSync(legacyCards)) {
+      copyFileSync(legacyCards, join(cardsRoot, 'cards.json'));
+    }
+    const cards = new CardStore({ root: cardsRoot });
 
     /** 归档学习的 token 批准状态：文件优先，其次插件配置；缺省拒绝 */
     const readLearningSettings = (): boolean | null => {
