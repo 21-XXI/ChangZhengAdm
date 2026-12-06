@@ -187,12 +187,6 @@ function applyAppMode(mode, workspace, force = false) {
   const markerFile = path.join(workspace, '.harness', 'app-mode.json');
   const marker = readJsonFile(markerFile, null);
   if (!force && marker && marker.mode === normalized) return false;
-  if (!force && !marker) {
-    // 老工作区：先记录当前模式，不擅自改插件配置
-    fs.mkdirSync(path.dirname(markerFile), { recursive: true });
-    fs.writeFileSync(markerFile, `${JSON.stringify({ mode: normalized }, null, 2)}\n`, 'utf8');
-    return false;
-  }
 
   let entries;
   if (normalized === 'personal') {
@@ -205,9 +199,16 @@ function applyAppMode(mode, workspace, force = false) {
     }
     entries = personal.plugins;
   } else {
-    entries = builtin.plugins
-      .filter((plugin) => plugin.required !== true)
-      .map((plugin) => ({ id: plugin.id, enabled: normalized === 'standard' }));
+    const optional = builtin.plugins.filter((plugin) => plugin.required !== true);
+    const optionalIds = new Set(optional.map((plugin) => plugin.id));
+    const current = readJsonFile(workspaceConfig, { plugins: [] });
+    const custom = Array.isArray(current.plugins)
+      ? current.plugins.filter((plugin) => plugin && typeof plugin.id === 'string' && !optionalIds.has(plugin.id))
+      : [];
+    entries = [
+      ...custom.map((plugin) => ({ ...plugin, enabled: normalized === 'standard' ? plugin.enabled : false })),
+      ...optional.map((plugin) => ({ id: plugin.id, enabled: normalized === 'standard' })),
+    ];
   }
   fs.mkdirSync(path.dirname(workspaceConfig), { recursive: true });
   fs.writeFileSync(workspaceConfig, `${JSON.stringify({ version: 1, plugins: entries }, null, 2)}\n`, 'utf8');

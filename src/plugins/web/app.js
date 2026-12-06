@@ -466,6 +466,7 @@ const state = {
   agents: {},
   agentsPath: '',
   agentMode: 'standard',
+  agentTab: 'config',
   agentBackends: [],
   catalog: [],
   env: null,
@@ -3570,9 +3571,10 @@ function memoryCard(episode) {
 }
 
 function renderAgents() {
-  const modes = ['standard', 'ptc', 'long-horizon'];
+  const enabledModes = new Set((state.modes || []).map((mode) => mode.id));
+  const modes = ['standard', 'ptc', 'long-horizon'].filter((mode) => mode === 'standard' || enabledModes.has(mode));
   const labels = { standard: '标准', ptc: 'PTC', 'long-horizon': '长程' };
-  if (!state.agents[state.agentMode]) state.agentMode = modes.find((mode) => state.agents[mode]) || 'standard';
+  if (!state.agents[state.agentMode] || !modes.includes(state.agentMode)) state.agentMode = modes.find((mode) => state.agents[mode]) || 'standard';
   const agent = state.agents[state.agentMode];
 
   const wrap = el('div', { class: 'panel' });
@@ -3591,8 +3593,30 @@ function renderAgents() {
     type: 'button',
     'data-active': mode === state.agentMode ? '1' : '0',
     disabled: state.agents[mode] ? null : 'disabled',
-    onclick: () => { state.agentMode = mode; render(); },
+    onclick: () => { state.agentMode = mode; state.agentTab = 'config'; render(); },
   }, labels[mode], el('small', {}, mode)))));
+
+  const externalTabs = [
+    ['config', 'Agent 配置', null],
+    ...(state.externalConsole?.available ? [['console', '外部 CLI 控制台', null]] : []),
+    ...(state.pty?.available ? [['terminal', 'PTY 终端', null]] : []),
+  ];
+  if (!externalTabs.some(([id]) => id === state.agentTab)) state.agentTab = 'config';
+  inner.append(el('div', { class: 'agent-tabs agent-section-tabs' }, ...externalTabs.map(([id, label]) => el('button', {
+    class: 'agent-tab',
+    type: 'button',
+    'data-active': state.agentTab === id ? '1' : '0',
+    onclick: () => { state.agentTab = id; render(); },
+  }, label))));
+
+  if (state.agentTab === 'console') {
+    inner.append(externalConsoleSection());
+    return wrap;
+  }
+  if (state.agentTab === 'terminal') {
+    inner.append(ptySection());
+    return wrap;
+  }
 
   if (!agent) {
     inner.append(el('div', { class: 'empty' }, '这个模式没有 agent 配置。'));
@@ -4860,6 +4884,8 @@ async function boot() {
     state.pluginRoot = p.root || '';
     const external = state.plugins.find((plugin) => plugin.id === 'external-console');
     state.pty.available = Boolean(external && external.enabled && external.state === 'loaded');
+    const router = state.plugins.find((plugin) => plugin.id === 'agent-router');
+    state.externalConsole.available = Boolean(router && router.enabled && router.state === 'loaded');
   } catch { /* 插件管理不可用 */ }
   try {
     const a = await api('/api/agents');

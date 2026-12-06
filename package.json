@@ -1,6 +1,6 @@
 {
   "name": "mini-harness",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "license": "MIT",
   "description": "本地编码 agent harness：事件日志内核 + 可启停插件 + 任务图编排 + 可执行验收 + DSH 风格 UI",
