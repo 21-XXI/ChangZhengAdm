@@ -6,7 +6,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,7 +19,10 @@ jobs:
           node --check desktop/app/main.js
           node --check desktop/app/preload.js
       - name: Tests
-        run: node --test --test-isolation=none test/*.test.ts
+        shell: pwsh
+        run: |
+          $tests = Get-ChildItem test -Filter *.test.ts | ForEach-Object { "test/$($_.Name)" }
+          node --test --test-isolation=none @tests
       - name: Install dev tooling
         run: npm ci --no-audit --no-fund
       - name: Typecheck
