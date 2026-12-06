@@ -1,6 +1,6 @@
 # 文档索引
 
-当前版本：2026-11-30 · 344 个测试全绿 · 源码约 25,124 行。
+当前版本：2026-12-06 · 1.0.0 · 344 个测试全绿 · 源码约 25,136 行。
 
 ## 当前文档
 
@@ -10,10 +10,12 @@
 | [architecture.md](architecture.md) | 内核/插件/数据流/任务图/配置 |
 | [plugins.md](plugins.md) | 插件清单、API、创建与维护 |
 | [agent-router.md](agent-router.md) | Codex / DSH / 自定义 CLI agent |
-| [ui.md](ui.md) | 视图、会话轨、输入区、上下文检查器 |
+| [ui.md](ui.md) | 视图、会话轨、输入区、上下文检查器、卡册 |
+| [ui-copy.md](ui-copy.md) | tips/提示文案源码索引 |
 | [memory-rl.md](memory-rl.md) | 事件记忆库、奖励与 RL 门控、工具自迭代 |
 | [development.md](development.md) | 测试、构建、提交检查 |
 | [../desktop/README.md](../desktop/README.md) | 桌面壳、运行期路径、打包 |
+| [_archive/README.md](../_archive/README.md) | 历史资料归档 |
 
 ## 历史归档
 

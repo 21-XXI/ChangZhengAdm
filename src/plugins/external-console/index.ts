@@ -42,7 +42,16 @@ export default {
     const pty = await import('node-pty');
     const manager = new PtyManager({
       cwd,
-      resolveBackend: (id) => router.backends(cwd)[id] ?? null,
+      resolveBackend: (id) => {
+        if (id === 'shell') {
+          return {
+            title: '本地 Shell',
+            command: process.platform === 'win32' ? 'powershell.exe' : 'bash',
+            args: [],
+          };
+        }
+        return router.backends(cwd)[id] ?? null;
+      },
       spawnPty: (file, args, options) => pty.spawn(file, args, options) as unknown as PtyProcess,
     });
     ctx.provide('externalConsole.pty', manager);

@@ -5,7 +5,7 @@
 ## 当前状态
 
 - **344 个测试全绿**
-- 源码约 **25,124 行**（TS 19,265 + 前端 5,859）
+- 源码约 **25,136 行**（TS 19,274 + 前端 5,862）
 - 测试约 **9,346 行**
 - MIT License；CI 见 `.github/workflows/ci.yml`
 - Node ≥ 24，原生 TS 类型擦除，无构建步骤、无 npm 运行依赖
@@ -94,15 +94,18 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 | 应用设置 | `/settings` |
 | 插件 | `/plugins` |
 | 记忆 | `/memory` |
+| 卡册 | `/cards` |
+| 终端 | `/terminal` |
 
 - DSH 式命令面板 `Ctrl+K`
 - 会话搜索 / 置顶 / 重命名 / 删除 / 分页
 - 输入区两行：模式/模型/工作区/Agent；权限/推理
 - 右侧统一上下文检查器：Agent、工具、MCP、插件状态
 - 插件页：基础锁定、用户开关、创建插件、编辑入口、卸载、加载失败原因
-- 记忆页：Episode/Lesson 浏览、归档按钮、记忆卡册、门控与灰度、归档学习 token 开关（模型提炼需确认）
-- 卡册：侧栏「卡册」独立页，也可从「应用 → 卡册」进入；点击卡片翻开卡面与寄语
+- 记忆页：Episode/Lesson 浏览、归档按钮、门控与灰度、归档学习 token 开关（模型提炼需确认）
+- 卡册：只从「应用 → 卡册」进入；卡册全局保留，跨工作区共享
 - 记忆卡册：学习成功/归档按概率掉落「卡面 × 卡背」卡片，带翻牌动画与 agent 寄语；空对话主视觉连点 8 次是彩蛋
+- 主界面「终端」：侧栏独立页，全高 xterm，外部 CLI/PTY，沿用壳主题
 - Agent 页：三模式配置；外部 agent 写权限
 - `GET /api/health`：uptime / 会话数 / 运行中数量；关服务会先中断运行中的 turn
 - `GET /api/metrics`：进程内计数（会话、轮次、工具、错误、token）；日志带 `traceId`（session:turn）
@@ -112,7 +115,9 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - 设置页可切换 **中文 / English**（localStorage 持久化，覆盖外壳/导航/设置/插件页固定文案）
 - 设置页「供应商」：查看/编辑 `.harness/providers.json`、密钥环境变量状态、按供应商发 live 连接测试
 - 外部 CLI agent：作为**用户插件默认关闭**；在插件页启用 `agent-router`（PTY 终端还需启用 `external-console`）并重启服务后可用；自动发现 Codex / Claude / OpenCode / Qwen / Doubao CLI，`agent-backends.json` 可覆盖，宿主网络与写工作区分别授权
-- Agent 页「外部 CLI 终端（PTY）」：独立用户插件 `external-console`，可启停；xterm 渲染、每次启动确认、键盘输入/resize/停止；桌面构建会带上 node-pty 与 xterm
+- Agent 页「外部 CLI 终端（PTY）」：独立用户插件 `external-console`，可启停；xterm 渲染、每次启动确认、键盘输入/resize/停止；桌面构建会带上 node-pty 与 xterm；也可从主界面「终端」页进入
+- 应用模式：mini-harness / 标准模式 / 个人模式；mini 只保留必选基础插件，标准启用全部插件，个人恢复用户保存的插件集
+- 工作区切换只重启 harness 服务，应用窗口不退出；切换后默认打开终端页
 - Agent 页「外部 CLI 控制台」：应用内启动/流式输出/停止，可选交互式 stdin 与最近运行历史，受 Web token 保护；壳的前置能力
 - 记忆闭环：`POST /api/gate/trials/from-runs`（bench 对照 → trials → 一键评测）、`POST /api/memory/episodes/:id/feedback`（up/down 影响 Capsule 权重）、回滚自动卸载已安装工具插件
 - `--resume-run <runId>`：从 `.harness/runs/<id>.json` 断点续跑，已通过/无需验收节点跳过，保留 artifact 与账本
@@ -127,9 +132,10 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 - [docs/providers.md](docs/providers.md)：多供应商（OpenAI 兼容 / Anthropic / Gemini / 本地）接入
 - [docs/agent-router.md](docs/agent-router.md)：Codex / DSH 外部 agent
 - [docs/ui.md](docs/ui.md)：UI 结构与交互
+- [docs/ui-copy.md](docs/ui-copy.md)：tips/提示文案的源码入口
 - [docs/memory-rl.md](docs/memory-rl.md)：事件记忆库与 RL 门控（设计稿）
 - [docs/development.md](docs/development.md)：测试、构建、维护
-- [docs/archive/](docs/archive/)：过时设计与历史归档
+- [_archive/README.md](_archive/README.md)：历史资料归档
 
 ## 桌面端
 
@@ -137,6 +143,14 @@ src/plugins/memory/       原生记忆插件（Episode/Lesson/Capsule/门控/灰
 $node = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
 & $node desktop\tools\build.mjs --no-installer
 ```
+
+MSI（per-user，WiX 7）：
+
+```powershell
+& $node desktop\tools\build.mjs --no-installer --msi
+```
+
+安装到 `%LOCALAPPDATA%\Programs\ChangZheng ADM`；数据仍在 `%APPDATA%\ChangZheng ADM`。
 
 产物：`dist\ChangZheng ADM\ChangZheng ADM.exe`。桌面壳只负责启动本地 harness + 窗口/托盘/设置，不再传 `--profile`。
 

@@ -316,6 +316,18 @@ async function main() {
     }
   }
 
+  if (process.argv.includes('--msi')) {
+    try {
+      execFileSync(process.execPath, [join(desktopDir, 'tools', 'build-msi.mjs'), outDir], {
+        cwd: repoRoot,
+        stdio: 'inherit',
+        windowsHide: true,
+      });
+    } catch (err) {
+      log(`[msi] 构建失败：${err.message}`);
+    }
+  }
+
   let bytes = 0;
   const walk = (dir) => {
     for (const name of readdirSync(dir)) {
@@ -332,7 +344,7 @@ async function main() {
   log(`大小：${(bytes / 1048576).toFixed(0)} MB`);
   if (installer) log(`安装包：${installer.output}（${(installer.size / 1048576).toFixed(1)} MB）`);
   log(`启动：双击 exe，或运行 "${exe}"`);
-  log('首次启动会在 %USERPROFILE%\\ChangZhengADM 初始化工作区与 agents.json');
+  log('首次启动会在 %APPDATA%\\ChangZheng ADM\\workspaces\\default 初始化工作区');
 }
 
 main().catch((err) => {

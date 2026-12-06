@@ -649,7 +649,7 @@ function renderSidebar() {
 
   const nav = el('div', { class: 'nav' });
   const counts = { chat: state.sessions.length, runs: state.runs.length, memory: state.memory?.summary?.total ?? 0, cards: state.cards?.cards?.length ?? 0 };
-  const glyphs = { chat: '◍', runs: '▤', graph: '◇', editor: '⌘', memory: '◈', cards: '▣', plugins: '▦', settings: '⚙' };
+  const glyphs = { chat: '◍', runs: '▤', graph: '◇', editor: '⌘', memory: '◈', cards: '▣', terminal: '▤', plugins: '▦', settings: '⚙' };
   const navItem = (view) => el('div', {
     class: 'nav-item',
     'data-active': view === state.view ? '1' : '0',
@@ -4644,7 +4644,10 @@ function ptySection() {
   wrap.append(el('div', { class: 'settings-head' },
     el('h2', {}, '外部 CLI 终端（PTY）'),
     el('span', { class: 'hint-line' }, '伪终端；每次启动确认')));
-  const backends = (state.agentBackends || []).filter((item) => item.available !== false);
+  const backends = [
+    { id: 'shell', title: '本地 Shell', network: undefined, available: true },
+    ...(state.agentBackends || []).filter((item) => item.available !== false),
+  ];
   const select = el('select', { class: 'question-input', id: 'pty-backend' },
     ...backends.map((item) => el('option', { value: item.id }, `${item.title || item.id}${item.network === 'host' ? ' · 联网' : ''}`)));
   const prompt = el('textarea', { class: 'question-input', id: 'pty-prompt', placeholder: '可选：作为 {prompt} 传给 CLI' });

@@ -70,6 +70,17 @@ $node = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependenci
 
 构建安装包会顺带跑；只想跳过它：`& $node desktop\tools\build.mjs --no-installer`。
 
+MSI（per-user，WiX 7 CLI）：
+
+```powershell
+& $node desktop\tools\build.mjs --no-installer --msi
+```
+
+- 安装目录：`%LOCALAPPDATA%\Programs\ChangZheng ADM`
+- 用户数据：`%APPDATA%\ChangZheng ADM`（MSI 不碰）
+- 需要 `wix.exe`，或设置 `WIX_EXE`
+- WiX 7 需要接受 OSMF EULA；构建脚本已传 `-acceptEula wix7`，发布前请确认你的使用场景符合该 EULA。
+
 开发时（改 `app/` 立即生效）：
 
 ```powershell
@@ -78,7 +89,7 @@ $node = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependenci
 
 ## 运行期
 
-- **工作区**：默认 `%USERPROFILE%\ChangZhengADM`，首次启动会建目录、写一个 README。
+- **工作区**：默认 `%APPDATA%\ChangZheng ADM\workspaces\default`，首次启动会建目录、写一个 README；旧版 `%USERPROFILE%\ChangZhengADM` 自动迁移并备份。
   agent 的读写边界、`.harness/` 会话与账本都在这里。启动时用
   `--workspace <dir>` 显式传给 harness（DSH 式：规范路径 + 稳定 id，记录在 `.harness/workspace.json`）。
 - **配置**：`%APPDATA%\ChangZheng ADM\config.json`；界面里改：标题条「设置」→「应用设置」。
