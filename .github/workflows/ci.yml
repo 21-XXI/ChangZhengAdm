@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - name: Install dev tooling
+        run: npm ci --no-audit --no-fund
       - name: Syntax check (plain JS)
         run: |
           node --check src/plugins/web/app.js
@@ -23,8 +25,6 @@ jobs:
         run: |
           $tests = Get-ChildItem test -Filter *.test.ts | ForEach-Object { "test/$($_.Name)" }
           node --test --test-isolation=none @tests
-      - name: Install dev tooling
-        run: npm ci --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
       - name: Export manifest is fresh
