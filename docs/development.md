@@ -54,7 +54,7 @@ CI（`.github/workflows/ci.yml`）在 Node 24 上跑测试、`npm ci && npm run 
 - 内核改动进 `src/kernel/`
 - 插件实现进 `src/plugins/<plugin>/`
 - 新插件入口只装配，子域保持独立
-- 过时文档进 `docs/archive/`
+- 过时文档进 `_archive/docs/`
 
 ## Agent / 外部后端
 

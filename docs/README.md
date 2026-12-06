@@ -19,7 +19,7 @@
 
 ## 历史归档
 
-`docs/archive/legacy-2026-11-22/` 保存已被当前实现取代的设计与审计：
+`_archive/docs/legacy-2026-11-22/` 保存已被当前实现取代的设计与审计：
 
 - `modes.md`：旧 profile/角色/三种模式说明；现已被 Agent 配置、动态节点 role 取代。
 - `audit.md`：M42 功能审计；含已删除的 profile/role 兼容层。
@@ -29,13 +29,13 @@
 
 另有更早归档：
 
-- [archive/plan-v1.md](archive/plan-v1.md)
-- [archive/2026-11-21-changzheng-adm.md](archive/2026-11-21-changzheng-adm.md)
-- [archive/agent-runs/](archive/agent-runs/)
+- [plan-v1.md](../_archive/docs/plan-v1.md)
+- [2026-11-21-changzheng-adm.md](../_archive/docs/2026-11-21-changzheng-adm.md)
+- [agent-runs/](../_archive/docs/agent-runs/)
 
 ## 约定
 
-1. 当前事实只写在主文档；历史进 `archive/`。
+1. 当前事实只写在主文档；历史进 `_archive/docs/`。
 2. 测试数、行数标注口径。
 3. 未验证的结论明确写“未验证”。
 
